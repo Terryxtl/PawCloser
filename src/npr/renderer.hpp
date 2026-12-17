@@ -1,5 +1,6 @@
 #pragma once
 #include "view.hpp"
+#include "rig.hpp"
 #include "npr_shader.hpp"
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -15,7 +16,10 @@ class Renderer {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11InputLayout> layout;
-    ComPtr<ID3D11Buffer> vertices,indices,camera;
+    struct Uniforms {View view;float blink,padding[3];};
+    Mesh mesh=Sculpt{}.build();
+    Surface surface;
+    ComPtr<ID3D11Buffer> vertices,skin,indices,camera;
     ComPtr<ID3D11RasterizerState> raster;
     ComPtr<ID3D11Texture2D> output,msaa;
     ComPtr<ID3D11RenderTargetView> target;
@@ -73,10 +77,11 @@ public:
         require(device->CreatePixelShader(pixel->GetBufferPointer(),pixel->GetBufferSize(),nullptr,&ps));
         const D3D11_INPUT_ELEMENT_DESC format[]={
             {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,p),D3D11_INPUT_PER_VERTEX_DATA,0},
-            {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,n),D3D11_INPUT_PER_VERTEX_DATA,0},
+            {"POSITION",1,DXGI_FORMAT_R32G32B32_FLOAT,1,offsetof(SurfacePoint,p),D3D11_INPUT_PER_VERTEX_DATA,0},
+            {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,1,offsetof(SurfacePoint,n),D3D11_INPUT_PER_VERTEX_DATA,0},
             {"TEXCOORD",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,u),D3D11_INPUT_PER_VERTEX_DATA,0}};
-        require(device->CreateInputLayout(format,3,vertex->GetBufferPointer(),vertex->GetBufferSize(),&layout));
-        auto mesh=Sculpt{}.build();
+        require(device->CreateInputLayout(format,4,vertex->GetBufferPointer(),vertex->GetBufferSize(),&layout));
+
         count=UINT(mesh.indices.size());
         auto buffer=[&](UINT bind,UINT size,const void* data,ID3D11Buffer** result){
             D3D11_BUFFER_DESC desc{};
@@ -86,26 +91,31 @@ public:
             require(device->CreateBuffer(&desc,data?&init:nullptr,result));
         };
         buffer(D3D11_BIND_VERTEX_BUFFER,UINT(mesh.vertices.size()*sizeof(Vertex)),mesh.vertices.data(),&vertices);
+        buffer(D3D11_BIND_VERTEX_BUFFER,UINT(mesh.vertices.size()*sizeof(SurfacePoint)),nullptr,&skin);
         buffer(D3D11_BIND_INDEX_BUFFER,UINT(count*sizeof(uint32_t)),mesh.indices.data(),&indices);
-        static_assert(sizeof(View)==16);
-        buffer(D3D11_BIND_CONSTANT_BUFFER,sizeof(View),nullptr,&camera);
+        static_assert(sizeof(Uniforms)==32);
+        buffer(D3D11_BIND_CONSTANT_BUFFER,sizeof(Uniforms),nullptr,&camera);
         D3D11_RASTERIZER_DESC rs{};
         rs.FillMode=D3D11_FILL_SOLID;rs.CullMode=D3D11_CULL_BACK;
         rs.FrontCounterClockwise=TRUE;rs.DepthClipEnable=TRUE;
         rs.MultisampleEnable=samples>1;
         require(device->CreateRasterizerState(&rs,&raster));
     }
-    void draw(const View& view) {
+    void draw(const View& view,const Posture& pose={}) {
+        deform(mesh,pose,surface);
+        ctx->UpdateSubresource(skin.Get(),0,nullptr,surface.data(),0,0);
         const float clear[4]{};
         ctx->ClearRenderTargetView(target.Get(),clear);
         ctx->ClearDepthStencilView(depth.Get(),D3D11_CLEAR_DEPTH,1.f,0);
         ctx->OMSetRenderTargets(1,target.GetAddressOf(),depth.Get());
         ctx->RSSetViewports(1,&viewport);
         ctx->RSSetState(raster.Get());
-        ctx->UpdateSubresource(camera.Get(),0,nullptr,&view,0,0);
-        UINT stride=sizeof(Vertex),offset=0;
+        const Uniforms uniforms{view,pose.blink,{}};
+        ctx->UpdateSubresource(camera.Get(),0,nullptr,&uniforms,0,0);
+        UINT strides[]={sizeof(Vertex),sizeof(SurfacePoint)},offsets[]={0,0};
+        ID3D11Buffer* streams[]={vertices.Get(),skin.Get()};
         ctx->IASetInputLayout(layout.Get());
-        ctx->IASetVertexBuffers(0,1,vertices.GetAddressOf(),&stride,&offset);
+        ctx->IASetVertexBuffers(0,2,streams,strides,offsets);
         ctx->IASetIndexBuffer(indices.Get(),DXGI_FORMAT_R32_UINT,0);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs.Get(),nullptr,0);

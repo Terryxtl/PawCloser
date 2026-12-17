@@ -1,7 +1,7 @@
 // Shared by the D3D11 pass and the offline C++ reference rasterizer.
 // Colours are authored in display space for the UNORM composition surface.
 float sq(float a) { return a*a; }
-float3 coat(float3 p,float3 n,float u,float v,int region) {
+float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float blink) {
     float3 sable=float3(.241f,.198f,.195f);
     float3 milk=float3(1.f,.926f,.824f);
     float3 ink=float3(.168f,.123f,.121f);
@@ -41,7 +41,11 @@ float3 coat(float3 p,float3 n,float u,float v,int region) {
         float3 iris=lerp(lerp(ink,gold,smoothstep(.92f,1.f,pupil)),ink,
                          smoothstep(.79f,.89f,r+.08f*v));
         float glint=sq(u+.33f)+sq(v-.41f);
-        return lerp(iris,float3(1.f,.985f,.873f),1.f-smoothstep(.009f,.018f,glint));
+        float3 eye=lerp(iris,float3(1.f,.985f,.873f),1.f-smoothstep(.009f,.018f,glint));
+        float lid=v+.17f-.23f*sq(u);
+        float lidLine=1.f-smoothstep(.045f,.12f,abs(lid));
+        float cover=smoothstep(1.42f,1.54f,abs(lid)+1.54f*blink);
+        return lerp(eye,lerp(sable,ink,lidLine),cover);
     } else if(region==Cream){
         base=milk;
         if(p.z>99.f) {
@@ -61,7 +65,7 @@ float3 coat(float3 p,float3 n,float u,float v,int region) {
     float value=.83f+.09f*smoothstep(-.22f,-.04f,light)+.08f*smoothstep(.41f,.64f,light);
     if(region==Bib||region==Fur)
         value*=1.f-.24f*smoothstep(98.f,136.f,p.y);
-    value*=.77f+.23f*smoothstep(0.f,15.f,p.y);
+    value*=.77f+.23f*smoothstep(0.f,15.f,floorHeight);
     float rim=1.f-smoothstep(.04f,.36f,n.z);
     float3 bounce=float3(.15f,.114f,.093f)*(.46f+.54f*smoothstep(-.3f,.6f,n.y));
     float3 shade=base*value+bounce*rim;

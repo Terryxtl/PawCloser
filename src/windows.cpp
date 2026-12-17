@@ -18,7 +18,8 @@ enum Command : UINT {
     Call=1,Return,Tap,Pass,Reset,Quit,SavePower,Measure,Report,
     AutoGPU=20,FastGPU,LowGPU,SystemGPU,
     Small=30,Normal,Large,
-    Preview=40,Spin,Front,Quarter,Profile,Back
+    Preview=40,Spin,Front,Quarter,Profile,Back,
+    Cycle=50,Sit,Lie,Crawl,Stand,PauseMotion
 };
 class App {
     HWND hwnd=nullptr;
@@ -30,6 +31,8 @@ class App {
     bool rebuild=true,suspended=false;
     bool preview=false,spin=true,dirty=true;
     float angle=0;
+    npr::Animator animator;
+    bool paused=false;
     POINT origin{},down{};
     int percent=100;
     UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
@@ -80,6 +83,14 @@ class App {
         auto sep=[&]{AppendMenuW(root,MF_SEPARATOR,0,nullptr);};
         item(Preview,L"3D 奶牛猫转台",preview);
         if(preview) {
+            auto chosen=[&](npr::Action a){return !animator.cycling() && animator.target()==a;};
+            item(Cycle,L"自动演示动作",animator.cycling());
+            item(Sit,L"坐下",chosen(npr::Action::Sit));
+            item(Lie,L"趴下",chosen(npr::Action::Lie));
+            item(Crawl,L"低身爬行",chosen(npr::Action::Crawl));
+            item(Stand,L"站起",chosen(npr::Action::Stand));
+            item(PauseMotion,paused?L"继续演示":L"暂停演示");
+            sep();
             item(Spin,L"自动旋转",spin);
             item(Front,L"正面");item(Quarter,L"斜侧面");
             item(Profile,L"侧面");item(Back,L"背面");
@@ -109,8 +120,15 @@ class App {
         dirty=true;
         switch(cmd){
         case Preview:
-            preview=!preview; spin=true; angle=0; rebuild=true;
+            preview=!preview; spin=false; angle=npr::pi/3; rebuild=true;
+            paused=false; animator=npr::Animator{};
             motion.resume(); break;
+        case Cycle: animator.cycle(); paused=false; break;
+        case Sit: case Lie: case Crawl: case Stand:
+            animator.select(cmd==Sit?npr::Action::Sit:cmd==Lie?npr::Action::Lie:
+                            cmd==Crawl?npr::Action::Crawl:npr::Action::Stand);
+            paused=false; break;
+        case PauseMotion: paused=!paused; break;
         case Spin: spin=!spin; break;
         case Front: case Quarter: case Profile: case Back:
             angle=cmd==Front?0.f:cmd==Quarter?npr::pi/4:cmd==Profile?npr::pi/2:npr::pi;
@@ -156,7 +174,7 @@ class App {
         case WM_CAPTURECHANGED: pressed=false;return 0;
         case WM_LBUTTONUP:
             if(pressed && !drag) {
-                if(preview){spin=!spin;dirty=true;}
+                if(preview){paused=!paused;dirty=true;}
                 else if(motion.approaching()) motion.retreat();
                 else motion.beckon(pointer());
             }
@@ -211,7 +229,7 @@ public:
                     if(msg.message==WM_QUIT) return 0;
                     TranslateMessage(&msg);DispatchMessageW(&msg);
                 }
-                if(suspended || (preview && !spin && !dirty && !rebuild)){
+                if(suspended || (preview && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
                     metrics.pause();
                     WaitMessage(); last=next=Clock::now(); continue;
                 }
@@ -223,8 +241,10 @@ public:
                 }
                 double dt=std::chrono::duration<double>(now-last).count();
                 Pose pose{};
+                npr::Posture posture{};
                 if(preview) {
-                    if(spin) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
+                    posture=animator.advance(paused?0.:dt);
+                    if(spin && !paused) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
                 } else {
                     motion.aim(pointer());
                     pose=motion.advance(dt);
@@ -234,12 +254,12 @@ public:
                 LUID failed{};
                 bool lost=false;
                 if(!rebuild) {
-                    try { graphics->present(pose,angle); }
+                    try { graphics->present(pose,angle,posture); }
                     catch(HRESULT) { failed=graphics->id; lost=true; rebuild=true; }
                 }
                 if(rebuild){
                     graphics.reset();
-                    try { graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle); }
+                    try { graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle,posture); }
                     catch(HRESULT) {
                         if(!preview) throw;
                         preview=false;

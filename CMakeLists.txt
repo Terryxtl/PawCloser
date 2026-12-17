@@ -28,6 +28,8 @@ endif()
 add_executable(turntable tools/turntable.cpp)
 add_executable(model_test tests/model.cpp)
 add_test(NAME model COMMAND model_test)
+add_executable(posture_test tests/posture.cpp)
+add_test(NAME posture COMMAND posture_test)
 
 if(WIN32)
   # Embed the exact shader sources. No artwork or loose HLSL files to deploy.

@@ -18,8 +18,16 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
     d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
     check(device->CreateTexture2D(&d,nullptr,&copy));
     std::printf("width %u, requested %u, actual %u samples\n",d.Width,samples,renderer.sampleCount());
-    for(int step=0;step<8;step++){
-        renderer.draw(View(step*pi/4));
+    Animator animator;
+    int frame=0;
+    constexpr int times[]={160,205,310,335,555,710};
+    for(int step=0;step<14;step++){
+        if(step<8) renderer.draw(View(step*pi/4));
+        else {
+            while(frame<times[step-8]) {animator.advance(1./60);++frame;}
+            renderer.draw(View(0),animator.advance(0));
+        }
+        UINT top=d.Height;
         context->CopyResource(copy.Get(),surface.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&data));
@@ -34,8 +42,9 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                 if(!p[3]) continue;
                 if(p[3]<255){++partial;continue;}
                 ++solid;
+                top=std::min(top,y);
                 int side=x>=d.Width/2;
-                if(p[2]>192 && p[1]>112 && p[0]<110 && y<d.Height*2/3) ++gold[side];
+                if(p[2]>211 && p[1]>138 && p[0]<110 && y<d.Height*4/5) ++gold[side];
                 if(y>d.Height*4/5 && p[2]>195 && p[1]>165 && p[0]>138) ++paws[side];
             }
         }
@@ -44,6 +53,11 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         if(renderer.sampleCount()>1) valid&=partial>0;
         if(step==0) valid&=gold[0]>30 && gold[1]>30 && paws[0]>80 && paws[1]>80;
         if(step==4) valid&=gold[0]+gold[1]==0;
+        if(step==8 || step==9) valid&=top>d.Height/3;
+        if(step==8) valid&=gold[0]>20 && gold[1]>20;
+        if(step==9) valid&=gold[0]+gold[1]==0;
+        if(step==10 || step==11) valid&=top>d.Height/5 && top<d.Height/3;
+        if(step==12 || step==13) valid&=top<d.Height/5;
         if(!valid) {
             std::fprintf(stderr,"step %d: solid %u partial %u gold %u/%u paws %u/%u\n",
                          step,solid,partial,gold[0],gold[1],paws[0],paws[1]);

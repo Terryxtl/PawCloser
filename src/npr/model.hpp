@@ -26,12 +26,27 @@ inline constexpr float pi=3.14159265f;
 // the surface, including the eye domes, ears and curved tail.
 enum Paint { Fur, Head, Bib, Ear, Eye, Cream, Nose, Whisker, Tail };
 struct Vertex { Vec p,n; float u,v,paint; };
+enum class Part { Torso, Thigh, Shin, HindPaw, Arm, ForePaw, Curl, Skull };
+struct Binding { Part part; int side; };
 struct Mesh {
+    std::vector<Binding> bindings;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
 };
+inline Vec tailPoint(float t) {
+    // Catmull-Rom through the rump, floor arc, lifted curl and tip.
+    constexpr Vec knots[]={{0,42,-38},{-32,26,-50},{-77,19,-55},
+        {-122,29,-43},{-148,62,-22},{-145,99,-4},
+        {-118,114,12},{-93,110,27},{-73,99,41}};
+    float f=t*6;
+    int k=std::clamp(int(f),0,5);
+    float a=f-k;
+    auto p=knots[k],q=knots[k+1],r=knots[k+2],s=knots[k+3];
+    return q+((r-p)+((p*2-q*5+r*4-s)+(q*3-p-r*3+s)*a)*a)*(.5f*a);
+}
 class Sculpt {
     Mesh mesh;
+    Binding binding{Part::Torso,0};
     void triangle(uint32_t a,uint32_t b,uint32_t c) {
         auto& v=mesh.vertices;
         Vec n=cross(v[b].p-v[a].p,v[c].p-v[a].p);
@@ -54,6 +69,7 @@ class Sculpt {
             for(int i=0;i<(j==0||j==rows?1:sides);++i){
                 float a=2*pi*i/sides;
                 auto s=surface(float(j)/rows,std::sin(a),std::cos(a));
+                mesh.bindings.push_back(binding);
                 mesh.vertices.push_back({s.p,{},s.u,s.v,float(paint)});
             }
         }
@@ -126,29 +142,28 @@ class Sculpt {
             return {{78*r*q.x,91+91*q.y,-10+66*r*q.z}};
         });
         for(float side:{-1.f,1.f}){
+            binding={Part::Thigh,side>0?1:0};
             oval(Fur,{side*61,49,-4},{44,49,49},20,12,-side*10);
+            binding.part=Part::Shin;
+            oval(Fur,{side*70,36,8},{18,30,17},12,9);
+            binding.part=Part::HindPaw;
             oval(Cream,{side*82,17,39},{21,17,28},16,10);
+            binding.part=Part::Arm;
             // The sitting forelegs converge towards the two weight-bearing paws.
             sweep(Fur,20,14,[=](float t,float s,float c)->Sample{
                 Vec q=sphere(t,s,c);
                 return {{side*(35+14*q.y+8*(1-q.y*q.y))+q.x*23,
                          79+66*q.y,51-21*q.y+q.z*23}};
             });
+            binding.part=Part::ForePaw;
             oval(Cream,{side*34,18,82},{22,18,24},22,12);
             for(int i=-1;i<=1;++i)
                 oval(Cream,{side*34+11*i,13,94.f-2*std::abs(i)},
                      {10,13,12.5f},12,8);
         }
+        binding.part=Part::Curl;
         stroke(Tail,16,42,{0,0,1},[](float t)->Vec{
-            // Catmull-Rom through the rump, floor arc, lifted curl and tip.
-            constexpr Vec knots[]={{0,42,-38},{-32,26,-50},{-77,19,-55},
-                {-122,29,-43},{-148,62,-22},{-145,99,-4},
-                {-118,114,12},{-93,110,27},{-73,99,41}};
-            float f=t*6;
-            int k=std::clamp(int(f),0,5);
-            float a=f-k;
-            auto p=knots[k],q=knots[k+1],r=knots[k+2],s=knots[k+3];
-            return q+((r-p)+((p*2-q*5+r*4-s)+(q*3-p-r*3+s)*a)*a)*(.5f*a);
+            return tailPoint(t);
         },[](float t){
             float cap=std::clamp((t-.90f)/.10f,0.f,1.f);
             return (15+3*t)*std::sqrt(1-cap*cap);
@@ -157,7 +172,9 @@ class Sculpt {
 public:
     Mesh build() {
         mesh={};
+        binding={Part::Torso,0};
         body();
+        binding.part=Part::Skull;
         face();
         for(auto& v:mesh.vertices) v.n=unit(v.n);
         return std::move(mesh);

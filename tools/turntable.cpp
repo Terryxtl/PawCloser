@@ -1,6 +1,7 @@
 // Offline reference, for art review on a machine without D3D. Render a
-// fixed rest mesh from any angle or stream a full revolution as RGB24.
+// fixed view or stream a full revolution or a posture cycle as RGB24.
 #include "../src/npr/view.hpp"
+#include "../src/npr/rig.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -26,8 +27,8 @@ class Frame {
     int w,h;
     std::vector<Vec> colour;
     std::vector<float> depth;
-    struct Point {Vec p,n;};
-    void triangle(const Vertex* v,const uint32_t* i,const Point* points) {
+    struct Point {Vec p,n;float height;};
+    void triangle(const Vertex* v,const uint32_t* i,const Point* points,float blink) {
         auto a=points[i[0]],b=points[i[1]],c=points[i[2]];
         Vec ab=b.p-a.p,ac=c.p-a.p;
         float det=ab.x*ac.y-ab.y*ac.x;
@@ -46,7 +47,8 @@ class Frame {
             if(z>=depth[at]) continue;
             depth[at]=z;
             colour[at]=coat(A.p*l+B.p*u+C.p*t,unit(a.n*l+b.n*u+c.n*t),
-                            A.u*l+B.u*u+C.u*t,A.v*l+B.v*u+C.v*t,int(A.paint));
+                            A.u*l+B.u*u+C.u*t,A.v*l+B.v*u+C.v*t,int(A.paint),
+                            a.height*l+b.height*u+c.height*t,blink);
         }
     }
 public:
@@ -60,7 +62,9 @@ public:
             colour[y*w+x]=paper;
         }
     }
-    void render(const Mesh& mesh,View view,int left,int width){
+    void render(const Mesh& mesh,View view,int left,int width,const Posture& pose={}){
+        Surface surface;
+        deform(mesh,pose,surface);
         int height=width*34/40,top=(h-height)/2;
         for(int y=0;y<height;y++) for(int x=0;x<width;x++){
             float d=sq((x*400.f/width-200)/120)+sq((y*340.f/height-319)/16);
@@ -68,13 +72,13 @@ public:
             paper=paper*(1-.18f*std::max(0.f,1-d));
         }
         std::vector<Point> projected;
-        for(auto& v:mesh.vertices){
+        for(auto& v:surface){
             auto p=view.project(v.p);
             p.x=left+p.x*(width/400.f);p.y=top+p.y*(height/340.f);
-            projected.push_back({p,view.rotate(v.n)});
+            projected.push_back({p,view.rotate(v.n),v.p.y});
         }
         for(size_t i=0;i<mesh.indices.size();i+=3)
-            triangle(mesh.vertices.data(),mesh.indices.data()+i,projected.data());
+            triangle(mesh.vertices.data(),mesh.indices.data()+i,projected.data(),pose.blink);
     }
     bool write(int samples) const {
         std::vector<unsigned char> row;
@@ -112,18 +116,21 @@ int main(int argc,char** argv) {
         }
         return 0;
     }
-    bool reel=argc>1 && std::string(argv[1])=="--reel";
+    bool actions=argc>1 && std::string(argv[1])=="--actions";
+    Animator animator;
+    bool reel=actions || (argc>1 && std::string(argv[1])=="--reel");
     int scale=argc>2?std::atoi(argv[2]):100;
     int bg=argc>3?std::atoi(argv[3]):0;
     if(scale<10||scale>300||scale%10||bg<0||bg>2) return 2;
     int w=scale*4,h=scale*34/10,aa=reel?2:4;
     Frame frame(w*aa,h*aa);
     if(!reel) std::printf("P6\n%d %d\n255\n",w,h);
-    for(int i=0;i<(reel?480:1);i++){
+    for(int i=0;i<(actions?720:reel?480:1);i++){
         float angle=reel?i*2*pi/480:(argc>1?float(std::atof(argv[1])):0)*pi/180;
+        if(actions) angle=(argc>4?float(std::atof(argv[4])):60.f)*pi/180;
         if(!std::isfinite(angle)) return 2;
         frame.background(bg);
-        frame.render(mesh,View(angle),0,w*aa);
+        frame.render(mesh,View(angle),0,w*aa,actions?animator.advance(1./60):Posture{});
         if(!frame.write(aa)) return 1;
     }
     return 0;
