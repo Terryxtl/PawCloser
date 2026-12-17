@@ -1,6 +1,10 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include "../src/motion.hpp"
+#include "../tools/reel.hpp"
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
+#include <string>
 #include "../src/d2d_canvas.hpp"
 #include <d3d11.h>
 #include <iostream>
@@ -8,7 +12,9 @@
 // Exercise the native drawing backend even on CI hosts with no physical GPU.
 // WARP and readback are test-only. They are never selected by the desktop app.
 using namespace paw;
-int main(){
+int main(int argc,char** argv){
+    const bool record=argc==2 && std::string(argv[1])=="--record";
+    if(record && _setmode(_fileno(stdout),_O_BINARY)==-1) return 2;
     try {
         ComPtr<ID3D11Device> device;
         ComPtr<ID3D11DeviceContext> context;
@@ -23,7 +29,8 @@ int main(){
         ComPtr<ID2D1DeviceContext> dc;
         check(d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
         D2DCanvas canvas(dc.Get(),factory.Get());
-        for(UINT size:{40u,100u,140u}) {
+        for(UINT size:{40u,100u,140u,270u}) {
+            if((size==270)!=record) continue;
             D3D11_TEXTURE2D_DESC desc{};
             desc.Width=size*4; desc.Height=size*34/10;
             desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
@@ -43,23 +50,40 @@ int main(){
             dc->SetTarget(bitmap.Get());
             Motion m;
             m.beckon({-.5,-.4});
-            for(int frame=-1;frame<31;frame++){
+            Reel reel;
+            for(int frame=record?0:-1;frame<(record?Reel::frames:31);frame++){
                 Pose pose;
-                if(frame<0) {
+                if(record) pose=reel.next();
+                else if(frame<0) {
                     // A known front view for pixel probes of pupil masks and Esc.
                     pose.head={200,110}; pose.gaze={0,0};
                 } else {
                     pose=m.advance(.1);
                     if(frame%3!=0) continue;
                 }
-                auto transform=canvas.group({},0,size*.01,size*.01);
                 dc->BeginDraw();
-                dc->Clear(D2D1::ColorF(0u,0.f));
-                scene(canvas,pose);
+                if(record) {
+                    dc->Clear(D2D1::ColorF(0xe3e5d6u));
+                    drawReel(canvas,reel,pose,size*.01);
+                } else {
+                    auto transform=canvas.group({},0,size*.01,size*.01);
+                    dc->Clear(D2D1::ColorF(0u,0.f));
+                    scene(canvas,pose);
+                }
                 check(dc->EndDraw());
                 context->CopyResource(copy.Get(),target.Get());
                 D3D11_MAPPED_SUBRESOURCE pixels{};
                 check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&pixels));
+                if(record) {
+                    // Stream packed rows. D3D11 staging surfaces may pad the pitch.
+                    for(UINT y=0;y<desc.Height;y++) {
+                        auto row=static_cast<char*>(pixels.pData)+y*pixels.RowPitch;
+                        std::cout.write(row,desc.Width*4);
+                    }
+                    context->Unmap(copy.Get(),0);
+                    if(!std::cout) return 2;
+                    continue;
+                }
                 unsigned solid=0,clear=0,amber=0;
                 for(UINT y=0;y<desc.Height;y++){
                     auto row=static_cast<unsigned char*>(pixels.pData)+y*pixels.RowPitch;
@@ -84,8 +108,11 @@ int main(){
                     auto esc=pixel(276,302);
                     auto corner=pixel(124,302);
                     ok=ok && esc[2]>201 && esc[1]<187 && esc[0]<116 && corner[0]>132;
+                    // Wheel, ivory shell and the clear gap beside the keyboard.
+                    auto wheel=pixel(331,289), ivory=pixel(321,275), gap=pixel(297,303);
+                    ok=ok && wheel[2]>wheel[0]+45 && ivory[2]>192 && ivory[1]>163 && gap[3]<32;
                     if(!ok) {
-                        std::cerr<<size<<"%: unexpected pupil, iris or keyboard orientation\n";
+                        std::cerr<<size<<"%: unexpected eye, keyboard or mouse pixels\n";
                         context->Unmap(copy.Get(),0);
                         return 1;
                     }
@@ -99,7 +126,7 @@ int main(){
                 }
             }
             dc->SetTarget(nullptr);
-            std::cout<<size<<"%: 11 poses and static eye + Esc probes passed\n";
+            if(!record) std::cout<<size<<"%: 11 poses and static eye + Esc probes passed\n";
         }
     } catch(HRESULT hr) {
         std::cerr<<"D3D11/D2D failure: "<<std::hex<<unsigned(hr)<<"\n";

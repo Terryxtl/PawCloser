@@ -1,11 +1,23 @@
 #include "svg.hpp"
-#include "../src/motion.hpp"
+#include "reel.hpp"
 #include <iostream>
 
 // Export the same Motion and scene used by the app, for review only.
 // With --motion, emit one complete SVG per frame separated by NUL bytes.
 using namespace paw;
 int main(int argc,char** argv) {
+    if(argc>1 && std::string(argv[1])=="--reel") {
+        Reel reel;
+        for(int i=0;i<Reel::frames;i++) {
+            {
+                Svg c(std::cout,1080,918);
+                auto pose=reel.next();
+                drawReel(c,reel,pose,2.7);
+            }
+            std::cout.put('\0');
+        }
+        return 0;
+    }
     Motion m;
     if(argc>1 && std::string(argv[1])=="--motion") {
         for(int frame=0;frame<540;frame++) {
