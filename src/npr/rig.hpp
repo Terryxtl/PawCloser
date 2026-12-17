@@ -22,8 +22,11 @@ struct Ring {
 
 struct Trunk {
     Ring rows[torsoRows+1];
+    Vec axis,front;
     Trunk(float ext,float hip,float chest,float sway,float bob,float lean) {
         Pitch turn(ext*pi*.5f);
+        axis=turn({0,1,0});
+        front=turn({0,0,1});
         for(int i=0;i<=torsoRows;i++){
             auto a=seated[i],b=extended[i];
             float w=a.width+(b.width-a.width)*ext;
@@ -40,25 +43,31 @@ struct Trunk {
             rows[i]={center,{w,0,0},turn({0,0,depth})};
         }
     }
-};
 
-struct Leg {
-    Vec foot,root,bend;
-    Pitch pitch;
-    bool fore;
-    Leg(Vec paw,Vec joint,Vec curve,bool front)
-      :foot(paw+Vec{0,0,-4}),root(joint),bend(curve),
-       pitch(std::atan2(root.z-foot.z,root.y-foot.y)),fore(front) {}
-    Vec point(const Vertex& v,int row) const {
-        float t=float(row)/(fore?14:19);
-        float arch=4*t*(1-t);
-        Vec center=blend(foot,root,t)+bend*arch;
-        if(!fore) center.z-=7*std::sin(2*pi*t)*arch;
-        float caps=std::sqrt(std::min({1.f,t*10,(1-t)*3.6f}));
-        float muscle=ease((t-.12f)/.68f);
-        float width=fore?12+8*muscle:11+13*muscle;
-        float depth=fore?13+12*muscle:12+17*muscle;
-        return center+pitch({width*v.u*caps,0,depth*v.v*caps});
+    // Sample the posed trunk at the limb vertex's spine coordinate.
+    // Fade the separate limb highlight into the coat over the last
+    // few units before contact, leaving the lower leg normals intact.
+    Vec joinNormal(Vec point,Vec n) const {
+        float h=dot(point,axis);
+        int i=1;
+        while(i<torsoRows && dot(rows[i].center,axis)<h) ++i;
+        if(i==1 || i==torsoRows) return n;
+        auto& a=rows[i-1];
+        auto& b=rows[i];
+        float t=(h-dot(a.center,axis))/dot(b.center-a.center,axis);
+        Vec d=point-blend(a.center,b.center,t);
+        float w=a.x.x+(b.x.x-a.x.x)*t;
+        float depth=dot(blend(a.z,b.z,t),front);
+        float x=d.x/w,z=dot(d,front)/depth;
+        float r=std::sqrt(x*x+z*z);
+        float band=std::min(19.f,.55f*std::min(w,depth));
+        float distance=std::abs(r-1)*std::min(w,depth);
+        if(distance>=band) return n;
+        float weight=1-ease(distance/band);
+        if(i==2) weight*=ease(t);
+        if(i==torsoRows-1) weight*=ease(1-t);
+        Vec normal=unit(Vec{x/w,0,0}+front*(z/depth));
+        return unit(blend(n,normal,.48f*weight*ease(dot(n,normal)+1)));
     }
 };
 
@@ -139,15 +148,15 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
     Vec skull={.55f*sway,229-146*ext+100*raise+22*(ext-pose.head)+bob-54*pose.nod,21+79*ext-3*raise+pose.lean};
     Trunk torso(ext,pose.hip,raise,sway,bob,pose.lean);
     auto front=[&](float side,int i) {
-        return Leg(pose.paw[i],{side*(30-14*ext)+sway,166-84*ext+94*raise,20+29*ext+.65f*pose.lean},
-                   {side*(5-2*raise),-10*ext,-3-13*ext+14*raise},true);
+        return Limb(true,pose.paw[i],{side*(30-8*ext)+sway,166-84*ext+94*raise,20+29*ext+.65f*pose.lean},
+                   {side*(5-2*raise),0,-3-6*ext+7*raise});
     };
     auto rear=[&](float side,int i) {
-        return Leg(pose.paw[2+i],{side*(42-24*ext)-sway,
+        return Limb(false,pose.paw[2+i],{side*(42-21*ext)-sway,
                    112-31*ext+90*pose.hip,-25-53*ext-.32f*pose.lean},
-                   {side*4,0,8-15*ext+12*pose.hip},false);
+                   {side*4,0,8-12*ext+10*pose.hip});
     };
-    Leg arms[]={front(-1,0),front(1,1)},hind[]={rear(-1,0),rear(1,1)};
+    Limb arms[]={front(-1,0),front(1,1)},hind[]={rear(-1,0),rear(1,1)};
     TailBend tail(pose);
     for(size_t i=0;i<out.size();++i) {
         auto b=mesh.bindings[i];
@@ -158,10 +167,8 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
             p=skull+neck({.76f*p.x,.75f*(p.y-201),.68f*(p.z-21)});
             break;
         case Part::Torso: p=torso.rows[b.ring].point(v);break;
-        case Part::Arm: p=arms[b.side].point(v,b.ring);break;
-        case Part::Thigh: p=hind[b.side].point(v,b.ring);break;
-        case Part::ForePaw: p=p+(pose.paw[b.side]-Posture{}.paw[b.side]); break;
-        case Part::HindPaw: p=p+(pose.paw[2+b.side]-Posture{}.paw[2+b.side]); break;
+        case Part::Arm: p=arms[b.side].point(b.ring,v.u,v.v);break;
+        case Part::Thigh: p=hind[b.side].point(b.ring,v.u,v.v);break;
         case Part::Curl:{
             const auto& r=tail.rows[b.ring];
             p=r.center+r.x*b.radial+r.z*v.v;
@@ -179,6 +186,12 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
         Vec n=cross(b.p-a.p,c.p-a.p);
         a.n=a.n+n;b.n=b.n+n;c.n=c.n+n;
     }
-    for(auto& v:out) v.n=unit(v.n);
+    for(size_t i=0;i<out.size();++i) {
+        auto& v=out[i];
+        auto b=mesh.bindings[i];
+        v.n=unit(v.n);
+        if((b.part==Part::Arm || b.part==Part::Thigh) && b.ring>wrist+3)
+            v.n=torso.joinNormal(v.p,v.n);
+    }
 }
 } // namespace paw::npr

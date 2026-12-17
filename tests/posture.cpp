@@ -20,7 +20,18 @@ static void compare(const Posture& a,const Posture& b) {
         check(dot(d,d)<.000001f,"foot timing");
     }
 }
-static void geometry(const Mesh& mesh,const Surface& surface) {
+static void geometry(const Mesh& mesh,const Surface& surface,const Posture& pose) {
+    // Check the actual sole poles, including the moving foot during a swing.
+    int soles[4]{};
+    for(size_t i=0;i<mesh.bindings.size();i++) {
+        auto b=mesh.bindings[i];
+        if(b.ring!=0 || (b.part!=Part::Arm && b.part!=Part::Thigh)) continue;
+        int foot=(b.part==Part::Arm?0:2)+b.side;
+        Vec d=surface[i].p-pose.paw[foot]+Vec{0,foot<2?12.f:11.f,0};
+        check(dot(d,d)<.00001f,"sole detached from foot target");
+        ++soles[foot];
+    }
+    for(int count:soles) check(count==1,"expected one sole per leg");
     for(auto& v:surface) {
         check(std::abs(dot(v.n,v.n)-1)<.0001f,"invalid normal");
         float r=std::sqrt(v.p.x*v.p.x+v.p.z*v.p.z);
@@ -32,6 +43,11 @@ static void geometry(const Mesh& mesh,const Surface& surface) {
     for(size_t i=0;i<mesh.indices.size();i+=3) {
         auto a=surface[mesh.indices[i]],b=surface[mesh.indices[i+1]],c=surface[mesh.indices[i+2]];
         check(dot(cross(b.p-a.p,c.p-a.p),a.n+b.n+c.n)>0,"folded skin");
+        auto bind=mesh.bindings[mesh.indices[i]];
+        if((bind.part==Part::Arm || bind.part==Part::Thigh) && std::abs(bind.ring-wrist)<=1) {
+            // Adjacent normals across the wrist must stay within 60 degrees.
+            check(std::min({dot(a.n,b.n),dot(b.n,c.n),dot(c.n,a.n)})>.5f,"sharp wrist crease");
+        }
     }
 }
 static void silhouette(const Mesh& mesh,const Surface& skin,int frame) {
@@ -89,8 +105,9 @@ static void transitions(const Mesh& mesh) {
         deform(mesh,sim.advance(0),before);
         sim.select(to);
         for(int i=0;i<120;i++){
-            deform(mesh,sim.advance(1./60),after);
-            geometry(mesh,after);
+            auto pose=sim.advance(1./60);
+            deform(mesh,pose,after);
+            geometry(mesh,after,pose);
             for(size_t j=0;j<after.size();j++) {
                 auto d=after[j].p-before[j].p;
                 check(dot(d,d)<15*15,"jump during transition");
@@ -110,7 +127,7 @@ int main(){
     for(int f=1;f<=720;f++){
         auto p=demo.advance(1./60);
         deform(mesh,p,skin);
-        geometry(mesh,skin);
+        geometry(mesh,skin,p);
         timing(p,f);
         if(f==1 || f==180 || f==390 || f==570) silhouette(mesh,skin,f);
         int grounded=0;
@@ -151,7 +168,7 @@ int main(){
         for(int i=0;i<frames;i++){
             auto p=sim.advance(1./60);
             deform(mesh,p,skin);
-            geometry(mesh,skin);
+            geometry(mesh,skin,p);
         }
     }
     for(auto a:{Action::Lie,Action::Stand,Action::Sit}){

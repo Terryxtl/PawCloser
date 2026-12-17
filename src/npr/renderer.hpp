@@ -32,8 +32,8 @@ class Renderer {
         // a second set of numeric IDs in the shader.
         const std::string source=
 #define PAINT_ID(x) "static const int " #x "=" + std::to_string(x) + ";\n" +
-            PAINT_ID(Fur) PAINT_ID(Head) PAINT_ID(Bib) PAINT_ID(Ear)
-            PAINT_ID(Eye) PAINT_ID(Cream) PAINT_ID(Nose) PAINT_ID(Whisker) PAINT_ID(Tail)
+            PAINT_ID(Foreleg) PAINT_ID(Hindleg) PAINT_ID(Head) PAINT_ID(Bib) PAINT_ID(Ear)
+            PAINT_ID(Eye) PAINT_ID(Nose) PAINT_ID(Whisker) PAINT_ID(Tail)
 #undef PAINT_ID
             shader;
         ComPtr<ID3DBlob> code,errors;

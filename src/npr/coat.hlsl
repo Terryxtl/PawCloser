@@ -7,6 +7,7 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
     float3 ink=float3(.168f,.123f,.121f);
     float3 base=sable;
 
+    bool leg=region==Foreleg || region==Hindleg;
     if(region==Head){
         // Small offset blaze, broad on one cheek and tapering up to the nose.
         float x=p.x+.17f*(p.y-154.f);
@@ -23,8 +24,8 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         }
     } else if(region==Bib){
         float tuft=sin(p.x*1.6f)+.6f*sin(p.x*2.5f);
-        float chest=p.y-111.f-1.36f*abs(p.x+2.f)+tuft;
-        float wrap=smoothstep(.35f,.42f,v);
+        float chest=p.y-111.f-1.75f*abs(p.x+2.f)+tuft;
+        float wrap=smoothstep(.65f,.8f,v);
         base=lerp(sable,milk,wrap*smoothstep(-1.f,1.f,chest));
     } else if(region==Ear){
         float height=(p.y-207.f)/95.f;
@@ -47,13 +48,12 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         float lidLine=1.f-smoothstep(.045f,.12f,abs(lid));
         float cover=smoothstep(1.42f,1.54f,abs(lid)+1.54f*blink);
         return lerp(eye,lerp(sable,ink,lidLine),cover);
-    } else if(region==Cream){
-        base=milk;
-        if(p.z>78.f) {
-            float crease=abs(abs(abs(p.x)-21.f)-3.5f-.012f*sq(p.y-9.f));
-            float seam=(1.f-smoothstep(.1f,.91f,crease))*(1.f-smoothstep(10.f,15.f,p.y));
-            base=lerp(milk,float3(.63f,.44f,.33f),seam);
-        }
+    } else if(leg){
+        float sock=p.y-24.f-2.8f*v-1.2f*sin(5.f*u+v);
+        float crease=abs(abs(u)-.26f-.003f*sq(p.y-8.f));
+        float seam=(1.f-smoothstep(.004f,.078f,crease))*(1.f-smoothstep(8.f,15.f,p.y));
+        float3 toes=lerp(milk,float3(.66f,.47f,.37f),seam*smoothstep(.64f,.85f,v));
+        base=lerp(toes,sable,smoothstep(-1.1f,1.1f,sock));
     } else if(region==Nose){
         base=lerp(float3(.71f,.31f,.27f),float3(.994f,.674f,.54f),smoothstep(-.7f,.89f,v));
 
@@ -64,17 +64,19 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
     // chin and at the floor without baking the key light into the markings.
     float light=dot(n,float3(-.393f,.703f,.593f));
     float value=.83f+.09f*smoothstep(-.22f,-.04f,light)+.08f*smoothstep(.41f,.64f,light);
-    if(region==Bib||region==Fur)
-        value*=1.f-.24f*smoothstep(98.f,136.f,p.y);
+    if(region==Bib) value*=1.f-.24f*smoothstep(98.f,136.f,p.y);
+    // Carry the under-chin shadow over the shoulder. The haunch
+    // meets the brighter rump, outside that shadow.
+    if(region==Foreleg) value*=1.f-.24f*smoothstep(54.f,104.f,p.y);
     value*=.77f+.23f*smoothstep(0.f,15.f,floorHeight);
     float rim=1.f-smoothstep(.04f,.36f,n.z);
     float3 bounce=float3(.15f,.114f,.093f)*(.46f+.54f*smoothstep(-.3f,.6f,n.y));
     float3 shade=base*value+bounce*rim;
-    if(region==Fur || region==Head || region==Bib || region==Tail || region==Ear) {
+    if(leg || region==Head || region==Bib || region==Tail || region==Ear) {
         // A narrow reflected contour keeps dark fur legible on dark desktops.
         if(base.x<.4f) {
             float edge=1.f-smoothstep(.06f,.18f,n.z);
-            if(region==Fur) edge*=1.f+.9f*(1.f-smoothstep(60.f,120.f,p.y));
+            if(leg) edge*=1.6f-1.3f*smoothstep(44.f,96.f,p.y);
             return shade+float3(.093f,.072f,.069f)*edge;
         }
     }

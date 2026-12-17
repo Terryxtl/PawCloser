@@ -24,9 +24,9 @@ inline constexpr float pi=3.14159265f;
 
 // Paint selects a region in the single coat shader. u,v stay attached to
 // the surface, including the eye domes, ears and curved tail.
-enum Paint { Fur, Head, Bib, Ear, Eye, Cream, Nose, Whisker, Tail };
+enum Paint { Foreleg, Hindleg, Head, Bib, Ear, Eye, Nose, Whisker, Tail };
 struct Vertex { Vec p,n; float u,v,paint; };
-enum class Part { Torso, Thigh, HindPaw, Arm, ForePaw, Curl, Skull };
+enum class Part { Torso, Thigh, Arm, Curl, Skull };
 struct Binding { Part part; int side; int ring=0; float radial=0; };
 struct Mesh {
     std::vector<Binding> bindings;
@@ -71,6 +71,73 @@ inline float tailRadius(float t){
     float cap=std::clamp((t-.92f)/.08f,0.f,1.f);
     return (t<=0||t>=1)?0.f:(10.6f+.9f*t)*std::sqrt(1-cap*cap);
 }
+// The sole, toes and wrist share rings with the leg. Keep the pad flat
+// in the foot frame, even when the shoulder travels past a planted paw.
+struct PadSection {float height,offset,width,depth;};
+inline constexpr PadSection pad[]={
+    {0,0,0,0},{.3f,0,9,11},{1.6f,0,12.7f,15},{4,0,14.6f,17},
+    {7.5f,0,15.2f,17.8f},{11,-.5f,15,17.3f},{14,-1.4f,14.2f,16.4f},
+    {17,-2.8f,13.3f,15.1f},{20,-4,12.6f,13.8f},{24,-5,12.2f,13.1f}
+};
+inline constexpr int wrist=int(sizeof(pad)/sizeof(PadSection))-1;
+inline constexpr int limbRows=wrist+17;
+struct Limb {
+    struct Row {Vec center; float width,depth,drop;};
+    Row rows[limbRows+1];
+    Limb(bool fore,Vec paw,Vec root,Vec bend) {
+        float scale=fore?1.f:11.f/12;
+        Vec sole=paw-Vec{0,12*scale,0};
+        // Roll the back of the pad into the forearm on a long reach.
+        // Keep the front toes planted while the heel extends backwards.
+        float reach=std::clamp((paw.z-root.z)/(root.y-paw.y)-.31f,0.f,1.f);
+        for(int i=0;i<=wrist;i++) {
+            auto k=pad[i];
+            float roll=reach*std::max(0.f,k.height-2)*.63f;
+            k.offset-=roll;
+            k.depth+=roll*.73f;
+            rows[i]={sole+Vec{0,k.height,k.offset}*scale,k.width*scale,k.depth*scale,roll*.55f};
+        }
+        auto base=rows[wrist];
+        Vec span=root-base.center;
+        float slope=span.z/span.y;
+        for(int i=wrist+1;i<=limbRows;i++) {
+            float t=float(i-wrist)/(limbRows-wrist);
+            float arch=4*t*(1-t);
+            Vec center=base.center+span*t+bend*arch;
+            if(!fore) center.z-=5*std::sin(2*pi*t)*arch;
+            float muscle=std::min(1.f,t/(fore?.69f:.61f));
+            muscle=muscle*muscle*(3-2*muscle);
+            float cap=std::max(0.f,(t-.68f)/.32f);
+            float r=std::sqrt(std::max(0.f,1-cap*cap));
+            float width=base.width+(fore?9.f:14.f)*muscle;
+            float depth=base.depth+((fore?24.f:30.f)-base.depth)*muscle;
+            // A slanted leg needs deeper horizontal sections to retain volume.
+            depth*=std::sqrt(1+std::min(1.f,slope*slope)*arch*.6f);
+            rows[i]={center,width*r,depth*r,base.drop*(1-t)};
+        }
+        // Round the change in tangent between the planted pad and the
+        // moving leg without averaging across the toes or the sole.
+        for(int pass=0;pass<2;pass++) {
+            Row prev=rows[wrist-3];
+            for(int i=wrist-2;i<=wrist+2;i++) {
+                auto cur=rows[i],next=rows[i+1];
+                rows[i]={(prev.center+cur.center*2+next.center)*.25f,
+                         (prev.width+2*cur.width+next.width)*.25f,
+                         (prev.depth+2*cur.depth+next.depth)*.25f,
+                         (prev.drop+2*cur.drop+next.drop)*.25f};
+                prev=cur;
+            }
+        }
+    }
+    Vec point(int i,float s,float c) const {
+        auto k=rows[i];
+        // Three rounded toes flow back into a single instep.
+        float toes=i>0 && i<8?std::sin(i*pi/8):0;
+        float scallop=std::max(0.f,c)*std::cos(12*s)*toes;
+        return k.center+Vec{k.width*s,-k.drop*(1-c),k.depth*c+scallop};
+    }
+};
+
 class Sculpt {
     Mesh mesh;
     Binding binding{Part::Torso,0};
@@ -110,12 +177,6 @@ class Sculpt {
     static Vec sphere(float t,float s,float c) {
         float r=std::sin(pi*t);
         return {r*s,-std::cos(pi*t),r*c};
-    }
-    void oval(Paint paint,Vec center,Vec size,int sides,int rows,float lean=0) {
-        sweep(paint,sides,rows,[=](float t,float s,float c)->Sample {
-            auto q=sphere(t,s,c);
-            return {center+Vec{size.x*q.x+lean*q.y,size.y*q.y,size.z*q.z}};
-        });
     }
     // A local frame in the plane normal to the stroke. End sections
     // taper to a point, so a whisker has no open edge in profile.
@@ -169,25 +230,15 @@ class Sculpt {
             return {{s*k.width,k.along,(k.back+k.front+(k.front-k.back)*c)*.5f},s,c};
         });
         for(float side:{-1.f,1.f}){
-            binding={Part::Thigh,side>0?1:0};
-            // A single continuous contour from the heel through the hock
-            // and folded knee to the hip. Radial coordinates survive posing.
-            sweep(Fur,16,19,[=](float t,float s,float c)->Sample{
-                float r=std::sin(t*pi);
-                return {{side*(57-15*t)+22*s*r,9+94*t,29-57*t+30*c*r},s,c};
-            });
-            binding.part=Part::HindPaw;
-            oval(Cream,{side*56,11,35},{14,11,18},16,10);
-            binding.part=Part::Arm;
-            sweep(Fur,20,14,[=](float t,float s,float c)->Sample{
-                float r=std::sin(t*pi);
-                return {{side*(21+11*t)+s*19*r,9+148*t,67-48*t+21*c*r},s,c};
-            });
-            binding.part=Part::ForePaw;
-            oval(Cream,{side*21,12,67},{15,12,17},22,12);
-            for(int i=-1;i<=1;++i)
-                oval(Cream,{side*21+7*i,9,75.f-1.5f*std::abs(i)},
-                     {7,9,9},12,8);
+            for(bool fore:{false,true}) {
+                binding={fore?Part::Arm:Part::Thigh,side>0?1:0};
+                Limb leg(fore,fore?Vec{side*21,12,67}:Vec{side*56,11,35},
+                         fore?Vec{side*30,166,20}:Vec{side*42,112,-25},
+                         fore?Vec{side*5,0,-3}:Vec{side*4,0,8});
+                sweep(fore?Foreleg:Hindleg,fore?24:20,limbRows,[&](float t,float s,float c)->Sample{
+                    return {leg.point(int(t*limbRows+.5f),s,c),s,c};
+                });
+            }
         }
         binding.part=Part::Curl;
         stroke(Tail,16,tailRows,{0,0,1},[](float t)->Vec{
