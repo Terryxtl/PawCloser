@@ -34,13 +34,15 @@ inline void desk(Canvas& c,const Pose& s) {
     c.path({{310,263},{320,266},{329,281},{333,300}},0x967359,1);
 }
 inline void scene(Canvas& c,const Pose& s,Coat coat=Coat::Tuxedo) {
+    double y=317+(1-s.near)*72;
+    c.clipBottom(std::min(340.,y));
     cat(c,coat,s);
+    c.endClip();
     if(s.near<.98) {
         auto move=c.group({0,86*s.near});
         desk(c,s);
     }
-    if(s.near>.6) {
-        double y=317+(1-s.near)*72;
+    if(y<340) {
         c.line({20,y},{380,y},2,outline);
     }
     hands(c,coat,s);

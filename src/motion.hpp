@@ -63,7 +63,7 @@ class Motion {
     double carry=0,time=0,phase=0,hold=0;
     Point target{};
     Tracker eyes,head;
-    Spring attention,lift,lean,walk,whisker,tail[5];
+    Spring tapping{1,0},attention,lift,lean,walk,whisker,tail[5];
     Stride stride;
     Pose prev,current;
     bool typing=true;
@@ -94,10 +94,10 @@ class Motion {
         double t=std::fmod(time,4.7);
         p.blink=ramp(t,3.47,3.56)*(1-ramp(t,3.56,3.68));
         double arc=std::sin(run*3.14159265);
-        double x=200+run*h.x*38+arc*47;
+        double x=200+run*h.x*14+arc*36;
         double bob=arc*4*std::sin(time*21);
-        p.chest={x,214+close*84+bob+1.7*p.breath};
-        p.head={x+h.x*8,119+64*run+std::abs(p.tilt)*46+1.6*p.breath+bob+h.y*3};
+        p.chest={x,214+close*52+run*32+bob+1.7*p.breath};
+        p.head={x+h.x*8,119+49*run+std::abs(p.tilt)*46+1.6*p.breath+bob+h.y*3};
         double signal=std::sin(time*2.7)*15+walk.v*12;
         for(int i=0;i<5;i++) {
             signal=tail[i].follow(signal,12,dt);
@@ -105,18 +105,19 @@ class Motion {
         }
         Point floor{x,278+run*98};
         stride.step(p.feet,floor-Point{82,0},floor+Point{82,0},dt);
+        double intensity=tapping.follow(typing?1:0,28,dt);
         for(int i=0;i<2;i++) {
             double side=i?1.:-1.;
             // Stop accepting taps while lifting, then release the current key.
-            double tap=typing?std::pow(std::max(0.,std::cos(beat*9.5)*side),2):0.;
+            double tap=intensity*std::pow(std::max(0.,std::cos(beat*9.5)*side),2);
             double tapWeight=1-ramp(phase,0,.27);
             Point key=keyPosition(1,i?8:2);
             Point rest={200+side*50,234+2*p.breath};
             Point type=mix(rest,key-Point{0,15},tap*tapWeight);
             p.contact[i]=tapWeight*ramp(tap,.78,1.);
-            Point tucked={x+side*49,231+side*17*std::sin(time*21)*arc+bob};
-            Point ledge={200+side*72+h.x*12,300+side*p.tilt*12};
-            p.hands[i]=mix(mix(type,tucked,look),ledge,ramp(run,.32,.94));
+            Point tucked={x+side*(49+25*arc),231+run*62+side*14*std::sin(time*21)*arc+bob};
+            Point ledge={200+side*82+h.x*12,300+side*p.tilt*12};
+            p.hands[i]=mix(mix(type,tucked,look),ledge,ramp(run,.53,.94));
         }
     }
 public:

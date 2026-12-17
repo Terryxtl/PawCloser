@@ -39,6 +39,15 @@ struct Svg : Canvas {
         if(i.opacity!=1) out<<" opacity='"<<i.opacity<<"'";
         out<<"/>\n";
     }
+    int clipId=0;
+    void clipBottom(double y) override {
+        auto corner=matrix({400,y});
+        out<<"<defs><clipPath id='edge"<<++clipId<<"'><rect x='"<<matrix.o.x
+           <<"' y='"<<matrix.o.y<<"' width='"<<corner.x-matrix.o.x<<"' height='"
+           <<corner.y-matrix.o.y<<"'/></clipPath></defs>\n";
+        out<<"<g clip-path='url(#edge"<<clipId<<")'>\n";
+    }
+    void endClip() override { out<<"</g>\n"; }
     void path(Points pts,Ink ink,double width=0) override {
         if(pts.size()%3!=1) throw std::logic_error("malformed cubic");
         auto color=paint(ink);

@@ -34,6 +34,8 @@ struct Canvas {
     Transform matrix;
     virtual void path(Points pts,Ink ink,double width=0)=0;
     virtual void oval(Point center,double rx,double ry,Ink ink)=0;
+    virtual void clipBottom(double y)=0;
+    virtual void endClip()=0;
     virtual ~Canvas()=default;
     struct Group {
         Canvas& canvas;

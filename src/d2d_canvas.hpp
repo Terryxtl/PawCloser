@@ -72,6 +72,13 @@ public:
     void oval(Point center,double rx,double ry,Ink ink) override {
         dc->FillEllipse(D2D1::Ellipse(xy(center),float(rx),float(ry)),brush(ink,center.y-ry,center.y+ry));
     }
+    void clipBottom(double y) override {
+        dc->SetTransform(D2D1::Matrix3x2F::Identity());
+        Point corner=matrix({400,y});
+        dc->PushAxisAlignedClip(D2D1::RectF(float(matrix.o.x),float(matrix.o.y),
+                                float(corner.x),float(corner.y)),D2D1_ANTIALIAS_MODE_ALIASED);
+    }
+    void endClip() override { dc->PopAxisAlignedClip(); }
     void path(Points pts,Ink ink,double width=0) override {
         Key k;
         if(pts.size()%3!=1 || pts.size()>k.points.size()) throw HRESULT(E_INVALIDARG);

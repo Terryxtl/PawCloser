@@ -46,9 +46,9 @@ int main(){
             s.head={219,138};s.chest={216,214};
         }
         if(i==4) {
-            s.near=1;s.tilt=-.085;s.head={198,183};s.chest={200,297};
+            s.near=1;s.tilt=-.085;s.head={198,171};s.chest={200,297};
             s.feet[0].y=s.feet[1].y=373;
-            s.hands[0]={130,299};s.hands[1]={270,299};
+            s.hands[0]={118,299};s.hands[1]={282,299};
         }
         c.out<<"<svg x='"<<i*240<<"' y='840' width='240' height='204' viewBox='"<<i*240<<" 840 240 204'>";
         scene(c,s);

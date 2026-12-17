@@ -31,7 +31,7 @@ inline void eye(Canvas& c,const Palette& p,const Pose& s,double side,double widt
 }
 inline void face(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     auto p=palette(coat);
-    auto head=c.group(s.head,s.tilt,1+s.near*.61,1+s.near*.61);
+    auto head=c.group(s.head,s.tilt,1+s.near*.52,1+s.near*.52);
     double turn=s.turn;
     for(int i:{-1,1}) {
         auto mirror=c.group({turn*6+turn*turn*9-i*std::abs(turn)*26,turn*turn*6},0,-i*(1-.08*i*turn),1);
@@ -101,7 +101,7 @@ inline void body(Canvas& c,Coat coat,const Pose& s,bool back=false) {
 inline void tail(Canvas& c,const Palette& p,const Pose& s) {
     std::array<Point,6> t={Point{0,0},{-46,-9},{-71,-42},{-72,-81},{-57,-105},{-43,-107}};
     for(int i=1;i<=5;i++) t[i]=t[i]+Point{s.tail[i-1],s.tail[i-1]*.35};
-    auto g=c.group(s.chest+Point{-75,59+86*s.near},-.09);
+    auto g=c.group(s.chest+Point{-75+63*s.near,59+18*s.near},-.09);
     Points curve={t[0],t[1],t[2],mix(t[2],t[3],.4),t[3],t[4],t[5]};
     c.path(curve,p.edge,34);
     c.path(curve,p.ear,31);
@@ -109,8 +109,16 @@ inline void tail(Canvas& c,const Palette& p,const Pose& s) {
 }
 inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     auto p=palette(coat);
-    c.oval({s.chest.x,291},123,9,Ink{0x301615,0x301615,.17});
+    c.oval({s.chest.x,291+98*s.near},123,9,Ink{0x301615,0x301615,.17});
     if(!back) tail(c,p,s);
+    // Hind legs join the planted foot to a moving hip behind the belly.
+    for(int i=0;i<2;i++) {
+        double side=2.*i-1;
+        Point hip=s.chest+Point{side*68,29};
+        Point ankle=s.feet[i]-Point{0,7};
+        c.line(hip,ankle,38,p.edge);
+        c.line(hip,ankle,36,p.fur);
+    }
     body(c,coat,s,back);
     for(int i=0;i<2;i++) {
         double side=2.*i-1;

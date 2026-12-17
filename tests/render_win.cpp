@@ -1,0 +1,82 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include "../src/motion.hpp"
+#include "../src/d2d_canvas.hpp"
+#include <d3d11.h>
+#include <iostream>
+
+// Exercise the native drawing backend even on CI hosts with no physical GPU.
+// WARP and readback are test-only. They are never selected by the desktop app.
+using namespace paw;
+int main(){
+    try {
+        ComPtr<ID3D11Device> device;
+        ComPtr<ID3D11DeviceContext> context;
+        check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context));
+        ComPtr<IDXGIDevice> dxgi;
+        check(device.As(&dxgi));
+        ComPtr<ID2D1Factory1> factory;
+        check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()));
+        ComPtr<ID2D1Device> d2d;
+        check(factory->CreateDevice(dxgi.Get(),&d2d));
+        ComPtr<ID2D1DeviceContext> dc;
+        check(d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
+        D2DCanvas canvas(dc.Get(),factory.Get());
+        for(UINT size:{40u,100u,140u}) {
+            D3D11_TEXTURE2D_DESC desc{};
+            desc.Width=size*4; desc.Height=size*34/10;
+            desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+            desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+            desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+            ComPtr<ID3D11Texture2D> target,copy;
+            check(device->CreateTexture2D(&desc,nullptr,&target));
+            desc.Usage=D3D11_USAGE_STAGING; desc.BindFlags=0;
+            desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+            check(device->CreateTexture2D(&desc,nullptr,&copy));
+            ComPtr<IDXGISurface> surface;
+            check(target.As(&surface));
+            ComPtr<ID2D1Bitmap1> bitmap;
+            auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                        D2D1::PixelFormat(desc.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+            check(dc->CreateBitmapFromDxgiSurface(surface.Get(),&props,&bitmap));
+            dc->SetTarget(bitmap.Get());
+            Motion m;
+            m.beckon({-.5,-.4});
+            for(int frame=0;frame<31;frame++){
+                auto pose=m.advance(.1);
+                if(frame%3!=0) continue;
+                auto transform=canvas.group({},0,size*.01,size*.01);
+                dc->BeginDraw();
+                dc->Clear(D2D1::ColorF(0u,0.f));
+                scene(canvas,pose);
+                check(dc->EndDraw());
+                context->CopyResource(copy.Get(),target.Get());
+                D3D11_MAPPED_SUBRESOURCE pixels{};
+                check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&pixels));
+                unsigned solid=0,clear=0,amber=0;
+                for(UINT y=0;y<desc.Height;y++){
+                    auto row=static_cast<unsigned char*>(pixels.pData)+y*pixels.RowPitch;
+                    for(UINT x=0;x<desc.Width;x++) {
+                        auto px=row+x*4;
+                        if(px[3]==0) clear++;
+                        if(px[3]==255) solid++;
+                        if(px[2]>209 && px[1]>130 && px[0]<120 && y<desc.Height*3/4) amber++;
+                    }
+                }
+                context->Unmap(copy.Get(),0);
+                unsigned area=desc.Width*desc.Height;
+                if(clear<area/5 || solid<area/6 || amber<area/600){
+                    std::cerr<<size<<"% frame "<<frame<<" transparent="<<clear
+                             <<" opaque="<<solid<<" amber="<<amber<<"\n";
+                    return 1;
+                }
+            }
+            dc->SetTarget(nullptr);
+            std::cout<<size<<"%: 11 poses passed\n";
+        }
+    } catch(HRESULT hr) {
+        std::cerr<<"D3D11/D2D failure: "<<std::hex<<unsigned(hr)<<"\n";
+        return 1;
+    }
+}
