@@ -49,6 +49,8 @@ void interruptions(){
         if(i==2500) m.resume();
         m.advance(1./240);
         auto p=m.state();
+        CHECK(317+deskOffset(p)>=std::max(p.feet[0].y,p.feet[1].y)+18);
+        if(317+(1-p.near)*72<340) CHECK(deskOffset(p)>=76);
         CHECK(std::isfinite(p.head.x) && p.hands[0].x<p.hands[1].x);
         CHECK(length(last.feet[0]-p.feet[0])<1e-8 || length(last.feet[1]-p.feet[1])<1e-8);
         maxHead=std::max(maxHead,length(p.head-last.head));

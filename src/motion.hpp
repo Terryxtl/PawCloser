@@ -145,8 +145,13 @@ class Motion {
             signal=tail[i].follow(signal,12,dt);
             p.tail[i]=signal*(i+1)*.25;
         }
-        Point floor{x,278+run*98};
-        stride.step(p.feet,floor-Point{82,0},floor+Point{82,0},dt);
+        // Aim where the hips will be at touchdown. On retreat this pulls
+        // the trailing foot clear of the desk before the camera pulls back.
+        double landing=std::clamp(run+.18*walk.v,0.,1.);
+        double curve=std::sin(landing*3.14159265);
+        Point floor{200+14*curve,278+landing*98};
+        Point stance{82-18*curve,0};
+        stride.step(p.feet,floor-stance,floor+stance,dt);
         for(int i=0;i<2;i++) {
             double side=i?1.:-1.;
             p.contact[i]=taps[i].load;

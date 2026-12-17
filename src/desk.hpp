@@ -108,13 +108,18 @@ inline void desk(Canvas& c,const Pose& s) {
     keyboard(c,s);
     mouse(c);
 }
+inline double deskOffset(const Pose& s) {
+    // Keep the front edge below the toes, even on a mid-stride reversal.
+    return std::max({119*s.near,s.feet[0].y-281,s.feet[1].y-281});
+}
 inline void scene(Canvas& c,const Pose& s,Coat coat=Coat::Tuxedo) {
     double y=317+(1-s.near)*72;
     c.clipBottom(std::min(340.,y));
     cat(c,coat,s);
     c.endClip();
-    if(s.near<.98) {
-        auto move=c.group({0,86*s.near});
+    double offset=deskOffset(s);
+    if(offset<76) {
+        auto move=c.group({0,offset});
         desk(c,s);
     }
     if(y<340) {

@@ -51,6 +51,7 @@ inline void tail(Canvas& c,const Palette& p,const Pose& s) {
         bend+Point{-43,-37},{-25,-17},{8,-13},{10,-6},{10,-3},{8,0}};
     c.shape(plume,light({-68,-70},{69,92},p.ear.top,p.ear.bottom),p.edge,.57);
     c.path(plume,paper());
+    c.clipShape(plume);
     auto end=c.group(tip);
     Points white={{-69,-106},{-62,-118},{-53,-125},{-42,-125},
         {-21,-125},{-16,-99},{-32,-96},{-35,-96},{-36,-94},{-39,-94},
@@ -60,6 +61,7 @@ inline void tail(Canvas& c,const Palette& p,const Pose& s) {
         {-66,-109},{-68,-107},{-69,-106}};
     c.path(white,light({-41,-117},{28,32},p.mitten.top,p.mitten.bottom));
     c.path(white,paper());
+    c.endShape();
 }
 inline void foreleg(Canvas& c,const Palette& p,const Pose& s,int i) {
     const double side=2.*i-1;

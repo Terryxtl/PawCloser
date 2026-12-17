@@ -29,7 +29,7 @@ inline void eye(Canvas& c,const Palette& p,const Pose& s,double side,double widt
         {-17,7-3*b},{-19,4},outer};
     c.path({outer,{-20,top+7*open},{-11,top-2*open},{-2,top},
             {10,top},{23,4+2*b},inner},wash(0x170f10,.85),1.9);
-    if(open<.04) return;
+    if(open<.14) return;
     c.clipShape(aperture);
     c.oval({0,0},28,29,light({2,9},{32,32},p.iris.bottom,p.iris.top));
     c.oval({0,0},28,29,paper(.74));
