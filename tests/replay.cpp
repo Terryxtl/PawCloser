@@ -77,7 +77,52 @@ void adapters(){
     CHECK(order({all[1]},P::Auto,false,false).empty());
     CHECK(order({all[0]},P::Auto,false,false).front().index==0);
 }
+void deskContacts() {
+    int count=0;
+    for(int r=0;r<5;r++) {
+        double total=0;
+        for(int k=0;k<deck[r].count;k++) {
+            total+=deck[r].widths[k]; count++;
+            Key key{r,k};
+            if(k) CHECK(key.top().x<(Key{r,k-1}.top().x));
+        }
+        CHECK(total==15);
+    }
+    CHECK(count==61);
+    Key esc{0,0},space{4,3};
+    CHECK(esc.top().x>270 && esc.top().y>300 && space.top().y<272);
+    Motion m;
+    int strikes[2]={};
+    double last[2]={};
+    for(int t=0;t<630;t++) {
+        const auto& s=m.state();
+        for(int i=0;i<2;i++) {
+            if(last[i]<.98 && s.contact[i]>=.98) {
+                int hits=0;
+                for(int r=0;r<5;r++) for(int k=0;k<deck[r].count;k++) {
+                    Key key{r,k};
+                    auto offset=s.hands[i]-key.top();
+                    if(std::abs(offset.x)<key.halfWidth() && std::abs(offset.y+13)<1)
+                        hits++;
+                }
+                CHECK(hits==1);
+                strikes[i]++;
+            }
+            last[i]=s.contact[i];
+        }
+        m.advance(1./240);
+    }
+    CHECK(strikes[0]==4 && strikes[1]==4);
+    m.beckon({.6,-.3});
+    for(int i=0;i<30;i++) m.advance(.1);
+    auto ledge=m.state();
+    m.aim({-1,1});
+    for(int i=0;i<10;i++) m.advance(.1);
+    CHECK(length(m.state().head-ledge.head)>4);
+    for(int i=0;i<2;i++) CHECK(length(m.state().hands[i]-ledge.hands[i])<.02);
+}
 int main(){
+    deskContacts();
     auto base=replay(240);
     for(int hz:{30,60,120,144,165,240}) {
         auto other=replay(hz);

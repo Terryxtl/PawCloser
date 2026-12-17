@@ -23,12 +23,12 @@ inline void eye(Canvas& c,const Palette& p,const Pose& s,double side,double widt
     const double up=s.curiosity, b=s.blink, open=1-b;
     auto g=c.group({side*38+26*s.turn*s.turn*s.turn,24-4*up},0,-side*width,1+.09*up);
     double top=-19.7+26*b, bottom=18.7-12.4*b;
-    Point outer{-19.6,-1+4*b},inner{17-1.6*up,12-7*b};
+    Point outer{-19.6,-1+4*b},inner{16.7-1.6*up,12-7*b};
     Points aperture={outer,{-20,top+7*open},{-11,top-1.8*open},{-2,top},
-        {11,top+open},{24,4+2*b},inner,{11,bottom+3.5*open},{-5,bottom},{-12,11-6*b},
+        {11,top+open},{23,4+2*b},inner,{11,bottom+3.5*open},{-5,bottom},{-12,11-6*b},
         {-17,7-3*b},{-19,4},outer};
     c.path({outer,{-20,top+7*open},{-11,top-2*open},{-2,top},
-            {10,top},{24,4+2*b},inner},wash(0x170f10,.85),1.9);
+            {10,top},{23,4+2*b},inner},wash(0x170f10,.85),1.9);
     if(open<.04) return;
     c.clipShape(aperture);
     c.oval({0,0},28,29,light({2,9},{32,32},p.iris.bottom,p.iris.top));
@@ -36,7 +36,7 @@ inline void eye(Canvas& c,const Palette& p,const Pose& s,double side,double widt
     c.path({{-22,-5},{-17,-22},{7,-24},{16,-3},{8,-28},{-22,-28},{-22,-5}},
            wash(0x583017,.24));
     double attention=1-up;
-    Point pupil{4.2+4.3*attention-7.5*side*s.gaze.x,1+10*s.gaze.y};
+    Point pupil{3.1+5.4*attention-6.4*side*s.gaze.x,1+8.6*s.gaze.y};
     {
         auto lens=c.group(pupil,.18*attention-.20*up-.09*side*s.gaze.x);
         c.oval({},7.6+1.2*up,12.4+up,Ink{0x241913,0x493425});
@@ -87,7 +87,9 @@ inline void whiskers(Canvas& c,const Pose& s,double side) {
 }
 inline void face(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     auto p=palette(coat);
-    auto head=c.group(s.head,s.tilt,1+s.near*.69,1+s.near*.69);
+    double lean=1+s.near*.69;
+    double squash=.008*s.breath+.015*std::max(s.contact[0],s.contact[1]);
+    auto head=c.group(s.head,s.tilt,lean*(1+squash*.46),lean*(1-squash));
     double turn=s.turn;
     for(int i:{-1,1}) {
         auto mirror=c.group({turn*7+turn*turn*8-i*std::abs(turn)*19,turn*turn*6},

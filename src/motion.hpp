@@ -89,9 +89,9 @@ class Motion {
             Point dest=keys[j].top();
             double x=lerp(rest.x,dest.x,swing);
             double y=lerp(rest.y,dest.y-17,land)+push*4.3;
-            double lift=ramp(t,-.17,-.112)*(1-ramp(t,-.112,-.04))+
+            double recoil=ramp(t,-.17,-.112)*(1-ramp(t,-.112,-.04))+
                         ramp(t,.09,.174)*(1-ramp(t,.174,.21));
-            return {mix(rest,{x+side*1.8*lift,y-4*lift},strength),push*strength};
+            return {mix(rest,{x+side*1.8*recoil,y-4*recoil},strength),push*strength};
         }
         return {rest,0};
     }
@@ -124,7 +124,7 @@ class Motion {
         p.ear=focus*(.66+.43*perk)+.052*p.breath;
         double cock=ramp(phase,.55,.94)*(1-ramp(phase,1.15,1.63));
         p.tilt=lean.follow((-.35+.065*h.x)*cock+.115*h.x*focus+
-                           .042*weight+.018*p.breath-.06*close,17,dt);
+                           .042*weight+.018*p.breath-.102*close,17,dt);
         p.whisker=whisker.follow(.035*p.breath+.025*lean.v+.048*weight,12,dt);
         double t=std::fmod(time,8.83);
         auto blink=[](double u) {return ramp(u,0,.071)*(1-ramp(u,.087,.204));};
@@ -132,13 +132,13 @@ class Motion {
         double arc=std::sin(run*3.14159265);
         double x=200+run*h.x*10+arc*33;
         double sway=arc*std::sin(time*21);
-        double bob=arc*3.6*std::cos(time*42);
+        double bob=arc*2.3*std::cos(time*42);
         // Shift shoulders first, then settle onto the edge with a slight nod.
         double gather=ramp(phase,.94,1.18)*(1-ramp(phase,1.18,1.49));
         double settle=ramp(run,.76,.93)*(1-close);
         p.chest={x+3.4*weight+3*sway,214+close*52+run*32+bob+1.3*p.breath+2*dip+5*gather};
         p.head={x+h.x*6+2*weight+1.6*sway,
-                111+62*run+std::abs(p.tilt)*48+1.25*p.breath+.57*bob+
+                111+61*run+std::abs(p.tilt)*57+1.25*p.breath+.57*bob+
                 h.y*2.6+2.6*dip+4*gather+10*settle};
         double signal=std::sin(time*2.42)*10+std::sin(time*4.13)*3+walk.v*7+weight*3;
         for(int i=0;i<5;i++) {

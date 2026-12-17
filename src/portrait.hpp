@@ -27,7 +27,7 @@ inline void body(Canvas& c,Coat coat,const Pose& s) {
 inline void collar(Canvas& c,Coat coat,const Pose& s) {
     auto p=palette(coat);
     auto g=c.group(s.chest,0,1+.48*s.near,1+s.breath*.021);
-    auto bib=c.group({s.turn*34,0},0,1-.57*std::abs(s.turn),1+.95*s.near);
+    auto bib=c.group({s.turn*25,26*s.near*s.near},0,(1-.57*std::abs(s.turn))*(1+.38*s.near),1+.72*s.near);
     // The bib wraps under the jaw. An off-centre point and small tufts break
     // the symmetry at the edge where the chest fur changes direction.
     Points bibShape={{-50,-59},{-45,-38},{-31,-22},{-16,-7},
@@ -37,11 +37,11 @@ inline void collar(Canvas& c,Coat coat,const Pose& s) {
             {46,-41},{48,-53},{46,-60},{28,-63},{-25,-66},{-50,-59}};
     c.path(bibShape,Ink{p.bib.bottom,p.bib.top});
     c.path(bibShape,paper());
-    double chin=(s.head.y-s.chest.y+65*(1+.69*s.near))/(1+.95*s.near);
+    double chin=(s.head.y-s.chest.y-26*s.near*s.near+65*(1+.69*s.near))/(1+.72*s.near);
     c.path(bibShape,shade({s.head.x-s.chest.x,chin-3},{69,23},.38,0x633d31));
 }
 inline void tail(Canvas& c,const Palette& p,const Pose& s) {
-    auto root=c.group(s.chest+Point{-80+87*s.near,70+16*s.near},-.02);
+    auto root=c.group(s.chest+Point{-80+87*s.near,70-22*s.near},-.02);
     const Point bend{s.tail[1]*.65,s.tail[2]*.24};
     const Point tip{s.tail[4],s.tail[4]*.45};
     Points plume={{8,0},{-26,1},bend+Point{-72,-17},bend+Point{-79,-57},
@@ -110,7 +110,10 @@ inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
         foreleg(c,p,s,i);
     }
     if(!back) collar(c,coat,s);
-    if(back) tail(c,p,s);
+    if(back) {
+        auto root=c.group({30,-10},0,1,1);
+        tail(c,p,s);
+    }
     face(c,coat,s,back);
 }
 inline void hands(Canvas& c,Coat coat,const Pose& s) {

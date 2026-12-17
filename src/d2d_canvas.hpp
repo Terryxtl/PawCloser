@@ -41,7 +41,12 @@ class D2DCanvas final : public Canvas {
             return h;
         }
     };
-    std::unordered_map<Key,ComPtr<ID2D1PathGeometry>,Hash> paths;
+    struct Entry {
+        ComPtr<ID2D1PathGeometry> geometry;
+        size_t seen;
+    };
+    size_t serial=0;
+    std::unordered_map<Key,Entry,Hash> paths;
     void transform() {
         auto m=matrix;
         dc->SetTransform(D2D1::Matrix3x2F(float(m.u.x),float(m.u.y),float(m.v.x),
@@ -122,6 +127,7 @@ public:
         k.stroke=stroke;
         k.count=pts.size();
         std::copy(pts.begin(),pts.end(),k.points.begin());
+        ++serial;
         auto it=paths.find(k);
         ComPtr<ID2D1PathGeometry> geometry;
         if(it==paths.end()){
@@ -133,10 +139,18 @@ public:
                 sink->AddBezier(D2D1::BezierSegment(xy(p[0]),xy(p[1]),xy(p[2])));
             sink->EndFigure(stroke?D2D1_FIGURE_END_OPEN:D2D1_FIGURE_END_CLOSED);
             check(sink->Close());
-            // Bound the lifetime of transient arm and tail curves.
-            if(paths.size()>=512) paths.clear();
-            paths.emplace(k,geometry);
-        } else geometry=it->second;
+            // Keep the desk and facial contours hot while ageing out old poses.
+            if(paths.size()>=768) {
+                for(auto old=paths.begin();old!=paths.end();) {
+                    if(serial-old->second.seen>480) old=paths.erase(old);
+                    else ++old;
+                }
+            }
+            paths.emplace(k,Entry{geometry,serial});
+        } else {
+            it->second.seen=serial;
+            geometry=it->second.geometry;
+        }
         return geometry;
     }
     void clipShape(Points pts) override {

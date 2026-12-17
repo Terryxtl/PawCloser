@@ -43,9 +43,15 @@ int main(){
             dc->SetTarget(bitmap.Get());
             Motion m;
             m.beckon({-.5,-.4});
-            for(int frame=0;frame<31;frame++){
-                auto pose=m.advance(.1);
-                if(frame%3!=0) continue;
+            for(int frame=-1;frame<31;frame++){
+                Pose pose;
+                if(frame<0) {
+                    // A known front view for pixel probes of pupil masks and Esc.
+                    pose.head={200,110}; pose.gaze={0,0};
+                } else {
+                    pose=m.advance(.1);
+                    if(frame%3!=0) continue;
+                }
                 auto transform=canvas.group({},0,size*.01,size*.01);
                 dc->BeginDraw();
                 dc->Clear(D2D1::ColorF(0u,0.f));
@@ -64,6 +70,26 @@ int main(){
                         if(px[2]>209 && px[1]>130 && px[0]<120 && y<desc.Height*3/4) amber++;
                     }
                 }
+                if(frame<0) {
+                    auto pixel=[&](double x,double y) {
+                        return static_cast<unsigned char*>(pixels.pData)+
+                               UINT(y*size/100)*pixels.RowPitch+UINT(x*size/100)*4;
+                    };
+                    bool ok=true;
+                    for(int side:{-1,1}) {
+                        auto pupil=pixel(200+side*29.5,135);
+                        auto iris=pixel(200+side*47.,135);
+                        ok=ok && pupil[3]==255 && pupil[2]<105 && iris[2]>185 && iris[0]<144;
+                    }
+                    auto esc=pixel(276,302);
+                    auto corner=pixel(124,302);
+                    ok=ok && esc[2]>201 && esc[1]<187 && esc[0]<116 && corner[0]>132;
+                    if(!ok) {
+                        std::cerr<<size<<"%: unexpected pupil, iris or keyboard orientation\n";
+                        context->Unmap(copy.Get(),0);
+                        return 1;
+                    }
+                }
                 context->Unmap(copy.Get(),0);
                 unsigned area=desc.Width*desc.Height;
                 if(clear<area/5 || solid<area/6 || amber<area/600){
@@ -73,7 +99,7 @@ int main(){
                 }
             }
             dc->SetTarget(nullptr);
-            std::cout<<size<<"%: 11 poses passed\n";
+            std::cout<<size<<"%: 11 poses and static eye + Esc probes passed\n";
         }
     } catch(HRESULT hr) {
         std::cerr<<"D3D11/D2D failure: "<<std::hex<<unsigned(hr)<<"\n";
