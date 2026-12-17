@@ -118,6 +118,9 @@ int main(int argc,char** argv) {
     }
     bool actions=argc>1 && std::string(argv[1])=="--actions";
     Animator animator;
+    // Prime the trailing joints so the exported loop also crosses its seam
+    // with the previous cycle's velocity. The desktop keeps running normally.
+    if(actions) for(int i=0;i<720;i++) animator.advance(1./60);
     bool reel=actions || (argc>1 && std::string(argv[1])=="--reel");
     int scale=argc>2?std::atoi(argv[2]):100;
     int bg=argc>3?std::atoi(argv[3]):0;

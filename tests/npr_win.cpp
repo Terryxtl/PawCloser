@@ -27,7 +27,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
             while(frame<times[step-8]) {animator.advance(1./60);++frame;}
             renderer.draw(View(0),animator.advance(0));
         }
-        UINT top=d.Height;
+        UINT top=d.Height,eyeRows=0;
         context->CopyResource(copy.Get(),surface.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&data));
@@ -44,7 +44,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                 ++solid;
                 top=std::min(top,y);
                 int side=x>=d.Width/2;
-                if(p[2]>211 && p[1]>138 && p[0]<110 && y<d.Height*4/5) ++gold[side];
+                if(p[2]>211 && p[1]>138 && p[0]<110 && y<d.Height*4/5) {++gold[side];eyeRows+=y;}
                 if(y>d.Height*4/5 && p[2]>195 && p[1]>165 && p[0]>138) ++paws[side];
             }
         }
@@ -61,7 +61,14 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         if(step==8) valid&=gold[0]>20 && gold[1]>20;
         if(step==9) valid&=gold[0]+gold[1]==0;
         if(step==10 || step==11) valid&=top>d.Height/3 && top<d.Height*42/100;
-        if(step==12 || step==13) valid&=top<d.Height/5;
+        if(step==12) {
+            // A moving tip can be higher than the ears. Use the eyes
+            // to distinguish standing height from crouching or sitting.
+            UINT count=gold[0]+gold[1];
+            valid&=top<d.Height/4 && count>40 &&
+                   eyeRows>count*d.Height*40/100 && eyeRows<count*d.Height*52/100;
+        }
+        if(step==13) valid&=top<d.Height/5;
         if(!valid) {
             std::fprintf(stderr,"step %d: solid %u partial %u gold %u/%u paws %u/%u\n",
                          step,solid,partial,gold[0],gold[1],paws[0],paws[1]);

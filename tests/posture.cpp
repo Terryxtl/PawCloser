@@ -8,8 +8,12 @@ static void check(bool ok,const char* message) {
 }
 static void compare(const Posture& a,const Posture& b) {
     for(auto k:{&Posture::reach,&Posture::hip,&Posture::chest,&Posture::head,
-                &Posture::tail,&Posture::drive,&Posture::breath,&Posture::blink})
+                &Posture::shoulder,&Posture::lean,&Posture::nod,&Posture::balance,
+                &Posture::drive,&Posture::breath,&Posture::blink})
         check(std::abs(a.*k-b.*k)<.0001f,"pose timing");
+    for(size_t i=0;i<a.tail.size();i++)
+        for(auto k:{&TailJoint::unfold,&TailJoint::lift,&TailJoint::sweep,&TailJoint::curl})
+            check(std::abs(a.tail[i].*k-b.tail[i].*k)<.0001f,"tail timing");
     check(std::abs(a.distance-b.distance)<.0001,"travel timing");
     for(int i=0;i<4;i++){
         Vec d=a.paw[i]-b.paw[i];
@@ -60,6 +64,41 @@ static void silhouette(const Mesh& mesh,const Surface& skin,int frame) {
     if(frame==390) check(belly>40 && belly<57,"crawl height");
     if(frame==570) check(belly>85 && belly<101,"standing legs obscured");
 }
+static void timing(const Posture& p,int frame) {
+    if(frame==78) check(p.nod>.08f && p.chest<.05f,"head must lead the descent");
+    if(frame==102) check(p.tail.front().unfold>p.tail.back().unfold+.25f,
+                         "tail tip follows the base too closely");
+    if(frame==264) check(p.shoulder>p.hip+.16f,"chest must rise before the hips");
+    if(frame==624) check(p.hip+.12f<p.shoulder,"forelegs should brace during sitting");
+    TailBend tail(p);
+    float length=0;
+    for(int i=1;i<=tailRows;i++){
+        Vec d=tail.rows[i].center-tail.rows[i-1].center;
+        length+=std::sqrt(dot(d,d));
+    }
+    check(length>140 && length<165,"tail stretched or collapsed");
+}
+static void transitions(const Mesh& mesh) {
+    constexpr Action choices[]={Action::Sit,Action::Lie,Action::Crawl,Action::Stand};
+    Surface before,after;
+    for(auto from:choices) for(auto to:choices) {
+        if(from==to) continue;
+        Animator sim;
+        sim.select(from);
+        for(int i=0;i<180;i++) sim.advance(1./60);
+        deform(mesh,sim.advance(0),before);
+        sim.select(to);
+        for(int i=0;i<120;i++){
+            deform(mesh,sim.advance(1./60),after);
+            geometry(mesh,after);
+            for(size_t j=0;j<after.size();j++) {
+                auto d=after[j].p-before[j].p;
+                check(dot(d,d)<15*15,"jump during transition");
+            }
+            std::swap(before,after);
+        }
+    }
+}
 int main(){
     Mesh mesh=Sculpt{}.build();
     check(mesh.vertices.size()==mesh.bindings.size(),"missing binding");
@@ -72,6 +111,7 @@ int main(){
         auto p=demo.advance(1./60);
         deform(mesh,p,skin);
         geometry(mesh,skin);
+        timing(p,f);
         if(f==1 || f==180 || f==390 || f==570) silhouette(mesh,skin,f);
         int grounded=0;
         for(int i=0;i<4;i++){
@@ -100,6 +140,7 @@ int main(){
             compare(sim.advance(0),ref.advance(0));
         }
     }
+    transitions(mesh);
     // Interrupt a swing, reverse during the stop and interrupt the rise.
     Animator sim;
     for(auto action:{Action::Crawl,Action::Lie,Action::Crawl,Action::Stand,Action::Sit,Action::Lie}){
@@ -123,5 +164,5 @@ int main(){
     Animator clamped;
     sim=Animator{};
     compare(sim.advance(5),clamped.advance(.1));
-    std::puts("720 poses, 6 refresh rates, contacts, reversals and sleep passed");
+    std::puts("720 poses, 12 transitions, 6 refresh rates, tail lag, contacts, reversals and sleep passed");
 }
