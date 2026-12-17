@@ -22,7 +22,32 @@ struct Svg : Canvas {
         os<<'#'<<std::hex<<std::setw(6)<<std::setfill('0')<<a;
         return os.str();
     }
+    bool paperReady=false;
     std::string paint(Ink i) {
+        if(i.grain) {
+            if(!paperReady) {
+                paperReady=true;
+                out<<"<defs><pattern id='grain' patternUnits='userSpaceOnUse' width='24' height='24'>";
+                for(int band=0;band<4;band++) {
+                    out<<"<path stroke='"<<(band<2?"#130c08":"#fff8ed")<<"' stroke-linecap='butt' opacity='"
+                       <<(band==0?.065:band==1?.025:band==2?.012:.03)<<"' d='";
+                    for(unsigned y=0;y<24;y++) for(unsigned x=0;x<24;x++)
+                        if(int(fleck(x,y)/64)==band) out<<"M"<<x<<" "<<y<<".5h1";
+                    out<<"'/>";
+                }
+                out<<"</pattern></defs>\n";
+            }
+            return "url(#grain)";
+        }
+        if(i.radius.x>0) {
+            auto id="r"+std::to_string(++clipId);
+            out<<"<defs><radialGradient id='"<<id<<"' gradientUnits='userSpaceOnUse' "
+               <<"cx='0' cy='0' r='1' gradientTransform='translate("<<i.center.x<<" "<<i.center.y
+               <<") scale("<<i.radius.x<<" "<<i.radius.y<<")'><stop stop-color='"<<hex(i.top)
+               <<"'/><stop offset='1' stop-color='"<<hex(i.bottom)<<"' stop-opacity='"<<(i.fade?0:1)
+               <<"'/></radialGradient></defs>\n";
+            return "url(#"+id+")";
+        }
         if(i.top==i.bottom) return hex(i.top);
         auto [it,added]=fills.emplace(std::make_pair(i.top,i.bottom),int(fills.size()));
         std::string id="g"+std::to_string(it->second);
@@ -47,9 +72,15 @@ struct Svg : Canvas {
            <<corner.y-matrix.o.y<<"'/></clipPath></defs>\n";
         out<<"<g clip-path='url(#edge"<<clipId<<")'>\n";
     }
+    void clipShape(Points pts) override {
+        out<<"<defs><clipPath id='edge"<<++clipId<<"'>";
+        path(pts,0);
+        out<<"</clipPath></defs><g clip-path='url(#edge"<<clipId<<")'>\n";
+    }
+    void endShape() override { out<<"</g>\n"; }
     void endClip() override { out<<"</g>\n"; }
     void path(Points pts,Ink ink,double width=0) override {
-        if(pts.size()%3!=1) throw std::logic_error("malformed cubic");
+        if(pts.size()%3!=1 || pts.size()>32) throw std::logic_error("malformed cubic");
         auto color=paint(ink);
         out<<"<path d='M";
         int j=0;

@@ -62,12 +62,39 @@ class Motion {
     static constexpr double dt=1./240;
     double carry=0,time=0,phase=0,hold=0;
     Point target{};
-    Tracker eyes,head;
+    Tracker eyes{{-.27,0},{.91,0}},head{{-.27,0},{.91,0}};
+    Spring shift,nod;
     Spring tapping{1,0},attention,lift,lean,walk,whisker,tail[5];
     Stride stride;
     Pose prev,current;
     bool typing=true;
     double beat=0;
+    struct Stroke {
+        Point hand;
+        double load;
+    };
+    // A few short phrases with a longer break. The wrist travels in an arc
+    // to a projected key, rests on it, then releases along a different path.
+    Stroke stroke(int i,double strength) const {
+        static constexpr double onset[]={0,.27,.49,.84,1.18,1.39,1.63,1.94};
+        static constexpr Key keys[]={{3,7},{2,3},{2,9},{3,2},{1,8},{2,4},{3,8},{1,3}};
+        double side=i?1.:-1.;
+        Point rest={200+side*(37+1.6*std::sin(time*2.65+i)),230+2*std::cos(time*2.65+i)};
+        for(int j=i;j<8;j+=2) {
+            double t=std::remainder(beat-onset[j],2.62);
+            if(t<-.17 || t>.21) continue;
+            double swing=ramp(t,-.17,-.012)*(1-ramp(t,.08,.21));
+            double push=ramp(t,-.016,.025)*(1-ramp(t,.057,.099));
+            double land=ramp(t,-.116,0)*(1-ramp(t,.069,.201));
+            Point dest=keys[j].top();
+            double x=lerp(rest.x,dest.x,swing);
+            double y=lerp(rest.y,dest.y-17,land)+push*4.3;
+            double lift=ramp(t,-.17,-.112)*(1-ramp(t,-.112,-.04))+
+                        ramp(t,.09,.174)*(1-ramp(t,.174,.21));
+            return {mix(rest,{x+side*1.8*lift,y-4*lift},strength),push*strength};
+        }
+        return {rest,0};
+    }
     void tick() {
         prev=current;
         time+=dt;
@@ -81,48 +108,61 @@ class Motion {
         double close=ramp(run,.52,1.);
         p.near=run;
         p.breath=std::sin(time*2.65);
-        if(typing && !called && phase<.12) beat+=dt;
-        Point work={std::sin(beat*4.2)*.46,.8};
+        // A key already in flight gets to release. No queued strikes on return.
+        if(typing && phase<.26) beat=std::fmod(beat+dt,2.62);
+        double intensity=tapping.follow(typing && !called?1:0,26,dt);
+        Stroke taps[]={stroke(0,intensity),stroke(1,intensity)};
+        double weight=shift.follow(taps[1].load-taps[0].load,19,dt);
+        double dip=nod.follow(taps[0].load+taps[1].load,22,dt);
+        Point work={-.27*std::cos(beat*10.6)*intensity,.91};
         Point gaze=mix(work,target,focus);
         p.gaze=eyes.follow(gaze,39,dt);
         Point h=head.follow(gaze,10,dt);
-        p.turn=.31*h.x;
+        p.turn=(.135+.11*look)*h.x;
         p.curiosity=look;
-        p.ear=focus;
-        p.tilt=lean.follow((-.23+.08*h.x)*ramp(phase,.55,.93)*(1-run)+.1*h.x,16,dt);
-        p.whisker=whisker.follow(.04*p.breath+.014*lean.v,12,dt);
-        double t=std::fmod(time,4.7);
-        p.blink=ramp(t,3.47,3.56)*(1-ramp(t,3.56,3.68));
+        double perk=ramp(phase,.02,.14)*(1-ramp(phase,.14,.41));
+        p.ear=focus*(.66+.43*perk)+.052*p.breath;
+        double cock=ramp(phase,.55,.94)*(1-ramp(phase,1.15,1.63));
+        p.tilt=lean.follow((-.35+.065*h.x)*cock+.115*h.x*focus+
+                           .042*weight+.018*p.breath-.06*close,17,dt);
+        p.whisker=whisker.follow(.035*p.breath+.025*lean.v+.048*weight,12,dt);
+        double t=std::fmod(time,8.83);
+        auto blink=[](double u) {return ramp(u,0,.071)*(1-ramp(u,.087,.204));};
+        p.blink=blink(t-3.41)+blink(t-7.86)+.71*blink(t-8.17);
         double arc=std::sin(run*3.14159265);
-        double x=200+run*h.x*14+arc*36;
-        double bob=arc*4*std::sin(time*21);
-        p.chest={x,214+close*52+run*32+bob+1.7*p.breath};
-        p.head={x+h.x*8,119+49*run+std::abs(p.tilt)*46+1.6*p.breath+bob+h.y*3};
-        double signal=std::sin(time*2.7)*15+walk.v*12;
+        double x=200+run*h.x*10+arc*33;
+        double sway=arc*std::sin(time*21);
+        double bob=arc*3.6*std::cos(time*42);
+        // Shift shoulders first, then settle onto the edge with a slight nod.
+        double gather=ramp(phase,.94,1.18)*(1-ramp(phase,1.18,1.49));
+        double settle=ramp(run,.76,.93)*(1-close);
+        p.chest={x+3.4*weight+3*sway,214+close*52+run*32+bob+1.3*p.breath+2*dip+5*gather};
+        p.head={x+h.x*6+2*weight+1.6*sway,
+                111+62*run+std::abs(p.tilt)*48+1.25*p.breath+.57*bob+
+                h.y*2.6+2.6*dip+4*gather+10*settle};
+        double signal=std::sin(time*2.42)*10+std::sin(time*4.13)*3+walk.v*7+weight*3;
         for(int i=0;i<5;i++) {
             signal=tail[i].follow(signal,12,dt);
-            p.tail[i]=signal*(i+1)*.27;
+            p.tail[i]=signal*(i+1)*.25;
         }
         Point floor{x,278+run*98};
         stride.step(p.feet,floor-Point{82,0},floor+Point{82,0},dt);
-        double intensity=tapping.follow(typing?1:0,28,dt);
         for(int i=0;i<2;i++) {
             double side=i?1.:-1.;
-            // Stop accepting taps while lifting, then release the current key.
-            double tap=intensity*std::pow(std::max(0.,std::cos(beat*9.5)*side),2);
-            double tapWeight=1-ramp(phase,0,.27);
-            Point key=keyPosition(1,i?8:2);
-            Point rest={200+side*50,234+2*p.breath};
-            Point type=mix(rest,key-Point{0,15},tap*tapWeight);
-            p.contact[i]=tapWeight*ramp(tap,.78,1.);
-            Point tucked={x+side*(49+25*arc),231+run*62+side*14*std::sin(time*21)*arc+bob};
-            Point ledge={200+side*82+h.x*12,300+side*p.tilt*12};
-            p.hands[i]=mix(mix(type,tucked,look),ledge,ramp(run,.53,.94));
+            p.contact[i]=taps[i].load;
+            double shoulder=side*std::sin(time*21)*arc;
+            Point tucked={x+side*(37+28*arc)+4*shoulder,241+run*53+side*(-8+8*run)+13*shoulder+bob};
+            Point ledge={200+side*72,302+side*1.2};
+            double support=ramp(run,.54+.055*side,.91+.045*side);
+            Point step=mix(tucked,ledge,support);
+            step.y-=std::sin(support*3.14159265)*8;
+            p.hands[i]=mix(taps[i].hand,step,look);
         }
     }
 public:
     Motion() {
-        current.hands[0]={150,234}; current.hands[1]={247,269};
+        // Start with the left paw resting on the first key.
+        tick();
         prev=current;
     }
     void aim(Point cursor) {
