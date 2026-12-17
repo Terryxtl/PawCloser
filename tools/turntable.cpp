@@ -51,19 +51,26 @@ class Frame {
     }
 public:
     Frame(int width,int height):w(width),h(height),colour(w*h),depth(w*h){}
-    void render(const Mesh& mesh,View view,int bg){
+    void background(int bg){
         std::fill(depth.begin(),depth.end(),512.f);
         for(int y=0;y<h;y++) for(int x=0;x<w;x++){
             Vec paper={.912f,.912f,.862f};
             if(bg==1) paper={.137f,.156f,.190f};
-            if(bg==2) paper=((x+2*y)/(w/12))%2?Vec{.58f,.685f,.62f}:Vec{.88f,.799f,.689f};
-            float d=sq((x*400.f/w-200)/120)+sq((y*340.f/h-319)/16);
-            colour[y*w+x]=paper*(1-.18f*std::max(0.f,1-d));
+            if(bg==2) paper=((x+2*y)/148)%2?Vec{.58f,.685f,.62f}:Vec{.88f,.799f,.689f};
+            colour[y*w+x]=paper;
+        }
+    }
+    void render(const Mesh& mesh,View view,int left,int width){
+        int height=width*34/40,top=(h-height)/2;
+        for(int y=0;y<height;y++) for(int x=0;x<width;x++){
+            float d=sq((x*400.f/width-200)/120)+sq((y*340.f/height-319)/16);
+            auto& paper=colour[(y+top)*w+x+left];
+            paper=paper*(1-.18f*std::max(0.f,1-d));
         }
         std::vector<Point> projected;
         for(auto& v:mesh.vertices){
             auto p=view.project(v.p);
-            p.x*=w/400.f;p.y*=h/340.f;
+            p.x=left+p.x*(width/400.f);p.y=top+p.y*(height/340.f);
             projected.push_back({p,view.rotate(v.n)});
         }
         for(size_t i=0;i<mesh.indices.size();i+=3)
@@ -91,17 +98,32 @@ int main(int argc,char** argv) {
 #ifdef _WIN32
     if(_setmode(_fileno(stdout),_O_BINARY)==-1) return 1;
 #endif
+    Mesh mesh=Sculpt{}.build();
+    if(argc==2 && std::string(argv[1])=="--scales"){
+        constexpr int aa=4;
+        Frame row(1260*aa,476*aa);
+        std::printf("P6\n1260 1428\n255\n");
+        for(int b=0;b<3;b++){
+            row.background(b);
+            row.render(mesh,View(0),50*aa,160*aa);
+            row.render(mesh,View(0),280*aa,400*aa);
+            row.render(mesh,View(0),700*aa,560*aa);
+            if(!row.write(aa)) return 1;
+        }
+        return 0;
+    }
     bool reel=argc>1 && std::string(argv[1])=="--reel";
     int scale=argc>2?std::atoi(argv[2]):100;
     int bg=argc>3?std::atoi(argv[3]):0;
     if(scale<10||scale>300||scale%10||bg<0||bg>2) return 2;
     int w=scale*4,h=scale*34/10,aa=reel?2:4;
-    Mesh mesh=Sculpt{}.build();
     Frame frame(w*aa,h*aa);
     if(!reel) std::printf("P6\n%d %d\n255\n",w,h);
     for(int i=0;i<(reel?480:1);i++){
         float angle=reel?i*2*pi/480:(argc>1?float(std::atof(argv[1])):0)*pi/180;
-        frame.render(mesh,View(angle),bg);
+        if(!std::isfinite(angle)) return 2;
+        frame.background(bg);
+        frame.render(mesh,View(angle),0,w*aa);
         if(!frame.write(aa)) return 1;
     }
     return 0;

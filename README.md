@@ -8,6 +8,12 @@
 
 **当前进度｜Windows 10 / 11 x64 实时原型**　点击凑凑召唤，移动鼠标引导视线，再点一次折返。敲键为模拟演示。暂未接入摄像头、全局键盘和音频。
 
+**三维预览**　右键猫或托盘图标，勾选「3D 奶牛猫转台」。左键暂停和继续，右键选择固定视角。取消勾选即可回到 2D 互动工作台。当前 3D 仅用于评审坐姿模型与材质。
+
+[三维转台与测试说明](docs/NPR.md) · [三档尺寸与壁纸](docs/art/npr-scales.webp)
+
+![同一套三维网格的正面、斜侧面、侧面和背面](docs/art/npr-views.webp)
+
 [25 秒 Windows 动作合集](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [重新录制](docs/PROTOTYPE.md#record) · [角色评审稿](docs/STUDY.md) · [三档桌面尺寸](docs/art/scales.svg) · [构建、操作与测试记录](docs/PROTOTYPE.md)
 
 在 [GitHub Actions](https://github.com/Terryxtl/PawCloser/actions/workflows/build.yml) 打开对应分支的成功运行，下载 `PawCloser-Windows-x64` 并解压运行 `PawCloser.exe`。右键猫或托盘图标打开菜单，左键托盘图标可恢复位置。原型未经签名，不会安装服务或注册开机启动。

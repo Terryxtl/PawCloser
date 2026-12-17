@@ -2,6 +2,8 @@
 
 本轮只验证奶牛猫造型、动作打断和 Windows 图形链路。P0 需所有者确认美术，P1 需实机呈现与硬件性能记录。P2 的托盘与缩放已提前用于演示，其余阶段仍按[原计划](PLAN.md#roadmap)推进。
 
+下表说明默认 2D 工作台。右键可切换到 [3D 奶牛猫转台](NPR.md)，该模式单独使用 D3D11 网格和深度测试，暂停旋转后按需重绘。
+
 ## 运行
 
 Windows 10 / 11 x64，在 [Actions](https://github.com/Terryxtl/PawCloser/actions/workflows/build.yml) 选择对应提交的成功运行。解压 `PawCloser-Windows-x64`，运行其中的 `PawCloser.exe`。构建物保留 14 天。也可用 Visual Studio 2022 的桌面 C++ 工作负载、Windows SDK 和 CMake 3.20 以上版本本地构建。

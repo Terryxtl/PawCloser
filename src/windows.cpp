@@ -110,7 +110,7 @@ class App {
         switch(cmd){
         case Preview:
             preview=!preview; spin=true; angle=0; rebuild=true;
-            motion.retreat(); motion.resume(); break;
+            motion.resume(); break;
         case Spin: spin=!spin; break;
         case Front: case Quarter: case Profile: case Back:
             angle=cmd==Front?0.f:cmd==Quarter?npr::pi/4:cmd==Profile?npr::pi/2:npr::pi;
@@ -212,6 +212,7 @@ public:
                     TranslateMessage(&msg);DispatchMessageW(&msg);
                 }
                 if(suspended || (preview && !spin && !dirty && !rebuild)){
+                    metrics.pause();
                     WaitMessage(); last=next=Clock::now(); continue;
                 }
                 auto now=Clock::now();

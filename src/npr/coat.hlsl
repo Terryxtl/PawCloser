@@ -22,7 +22,8 @@ float3 coat(float3 p,float3 n,float u,float v,int region) {
             if(p.y>147.f && p.y<160.f) base=lerp(base,ink,lineWidth);
         }
     } else if(region==Bib){
-        float chest=p.y-76.f-1.23f*abs(p.x+2.f);
+        float tuft=sin(p.x*1.6f)+.6f*sin(p.x*2.5f);
+        float chest=p.y-76.f-1.23f*abs(p.x+2.f)+tuft;
         if(p.z>10.f) base=lerp(sable,milk,smoothstep(-1.f,1.f,chest));
     } else if(region==Ear){
         float height=(p.y-207.f)/95.f;
@@ -52,7 +53,7 @@ float3 coat(float3 p,float3 n,float u,float v,int region) {
         base=lerp(float3(.71f,.31f,.27f),float3(.994f,.674f,.54f),smoothstep(-.7f,.89f,v));
 
     } else if(region==Whisker){
-        return lerp(milk,ink,smoothstep(.31f,.69f,u));
+        return lerp(milk,float3(.46f,.345f,.289f),smoothstep(.35f,.69f,u));
     }
     // Two soft light bands and a warm reflected edge. Darken under the
     // chin and at the floor without baking the key light into the markings.
@@ -62,6 +63,11 @@ float3 coat(float3 p,float3 n,float u,float v,int region) {
         value*=1.f-.24f*smoothstep(98.f,136.f,p.y);
     value*=.77f+.23f*smoothstep(0.f,15.f,p.y);
     float rim=1.f-smoothstep(.04f,.36f,n.z);
-    float3 shade=base*value+float3(.072f,.043f,.036f)*(rim*smoothstep(-.1f,.6f,n.y));
+    float3 bounce=float3(.15f,.114f,.093f)*(.46f+.54f*smoothstep(-.3f,.6f,n.y));
+    float3 shade=base*value+bounce*rim;
+    if(region==Fur || region==Head || region==Bib || region==Tail || region==Ear) {
+        // A narrow reflected contour keeps dark fur legible on dark desktops.
+        if(base.x<.4f) return shade+float3(.093f,.072f,.069f)*(1.f-smoothstep(.05f,.17f,n.z));
+    }
     return lerp(shade,ink,.83f*(1.f-smoothstep(.065f,.224f,n.z)));
 }
