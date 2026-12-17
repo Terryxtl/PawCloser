@@ -4,6 +4,7 @@
 #define _UNICODE
 #define _WIN32_WINNT 0x0A00
 #include "motion.hpp"
+#include "metrics.hpp"
 #include "graphics.hpp"
 #include <windowsx.h>
 #include <shellapi.h>
@@ -14,13 +15,14 @@ namespace {
 using namespace paw;
 constexpr UINT trayMessage=WM_APP+1;
 enum Command : UINT {
-    Call=1,Return,Tap,Pass,Reset,Quit,SavePower,
+    Call=1,Return,Tap,Pass,Reset,Quit,SavePower,Measure,Report,
     AutoGPU=20,FastGPU,LowGPU,SystemGPU,
     Small=30,Normal,Large
 };
 class App {
     HWND hwnd=nullptr;
     Motion motion;
+    Metrics metrics;
     std::unique_ptr<Graphics> graphics;
     Preference pref=Preference::Auto;
     bool saver=false,typing=true,pass=false,drag=false,pressed=false;
@@ -57,7 +59,16 @@ class App {
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,style);
         pass=on;
     }
+    void report() {
+        auto stats=metrics.finish();
+        wchar_t message[420]{};
+        swprintf_s(message,L"%ls\n%u 个呈现间隔 · %d%%\nP50 %.2f ms   P95 %.2f ms   P99 %.2f ms\n超过 33.3 ms 的比例 %.2f%%",
+                   graphics?graphics->description.c_str():L"",unsigned(metrics.intervals.size()),percent,
+                   stats.p50,stats.p95,stats.p99,stats.slowPercent);
+        MessageBoxW(nullptr,message,L"PawCloser · 主机呈现统计",MB_OK);
+    }
     void menu() {
+        metrics.pause();
         HMENU root=CreatePopupMenu();
         if(!root) return;
         auto item=[&](UINT id,const wchar_t* label,bool checked=false){
@@ -76,6 +87,9 @@ class App {
         item(LowGPU,L"优先核显",pref==Preference::Integrated);
         item(SystemGPU,L"系统顺序",pref==Preference::System);
         item(SavePower,L"自动模式下用电池时优先核显",saver);
+        sep();
+        item(Measure,metrics.recording?L"重新开始帧间隔统计":L"开始帧间隔统计",metrics.recording);
+        item(Report,L"停止并查看统计");
         sep(); item(Quit,L"退出");
         POINT pos{}; GetCursorPos(&pos);
         SetForegroundWindow(hwnd);
@@ -88,6 +102,8 @@ class App {
         case Tap: typing=!typing; motion.setTyping(typing); break;
         case Pass: setPass(!pass); break;
         case Reset: setPass(false); percent=100; home(); break;
+        case Measure: metrics.start(); break;
+        case Report: report(); break;
         case Quit: DestroyWindow(hwnd); break;
         case SavePower: saver=!saver; rebuild=true; break;
         case Small: case Normal: case Large:{
@@ -133,7 +149,7 @@ class App {
             return 0;
         case WM_DISPLAYCHANGE: rebuild=true;return 0;
         case WM_POWERBROADCAST:
-            if(w==PBT_APMSUSPEND){suspended=true;motion.resume();}
+            if(w==PBT_APMSUSPEND){metrics.pause();suspended=true;motion.resume();}
             if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
                 suspended=false;motion.resume();rebuild=true;
             }
@@ -193,6 +209,7 @@ public:
                         graphics=connect(hwnd,pref,saver,&failed,pose);
                     }
                 }
+                metrics.record(std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count());
                 next=std::max(next+std::chrono::microseconds(16667),now);
             }
         } catch(HRESULT code) {

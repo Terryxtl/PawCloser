@@ -1,5 +1,6 @@
 #include "../src/motion.hpp"
 #include "../src/adapters.hpp"
+#include "../src/metrics.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <vector>
@@ -84,4 +85,13 @@ int main(){
         std::cout<<hz<<" Hz: "<<other.size()<<" samples passed\n";
     }
     interruptions(); adapters();
+    Metrics m;
+    m.start(); m.record(0);
+    for(int i=1;i<=99;i++) m.record(i*16.);
+    m.pause(); m.record(5000); m.record(5050);
+    auto stats=m.finish();
+    CHECK(m.intervals.size()==100 && stats.p50==16 && stats.p95==16 && stats.p99==16);
+    CHECK(stats.slowPercent==1);
+    m.record(5100);
+    CHECK(m.intervals.size()==100);
 }
