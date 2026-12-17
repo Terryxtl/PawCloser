@@ -1,0 +1,213 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define UNICODE
+#define _UNICODE
+#define _WIN32_WINNT 0x0A00
+#include "motion.hpp"
+#include "graphics.hpp"
+#include <windowsx.h>
+#include <shellapi.h>
+#include <chrono>
+#include <cwchar>
+
+namespace {
+using namespace paw;
+constexpr UINT trayMessage=WM_APP+1;
+enum Command : UINT {
+    Call=1,Return,Tap,Pass,Reset,Quit,SavePower,
+    AutoGPU=20,FastGPU,LowGPU,SystemGPU,
+    Small=30,Normal,Large
+};
+class App {
+    HWND hwnd=nullptr;
+    Motion motion;
+    std::unique_ptr<Graphics> graphics;
+    Preference pref=Preference::Auto;
+    bool saver=false,typing=true,pass=false,drag=false,pressed=false;
+    bool rebuild=true,suspended=false;
+    POINT origin{},down{};
+    int percent=100;
+    UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
+    NOTIFYICONDATAW icon{};
+    void tray() {
+        icon.cbSize=sizeof(icon); icon.hWnd=hwnd; icon.uID=1;
+        icon.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;
+        icon.uCallbackMessage=trayMessage;
+        icon.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
+        wcscpy_s(icon.szTip,L"PawCloser · 凑凑");
+        Shell_NotifyIconW(NIM_ADD,&icon);
+    }
+    void resize(int x,int y) {
+        int w=MulDiv(400,percent,100);
+        SetWindowPos(hwnd,HWND_TOPMOST,x,y,w,MulDiv(340,percent,100),SWP_NOACTIVATE);
+        rebuild=true;
+    }
+    void home() {
+        RECT area{}; SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
+        resize(area.right-4*percent-20,area.bottom-MulDiv(340,percent,100)-12);
+    }
+    Point pointer() const {
+        POINT p{}; GetCursorPos(&p); ScreenToClient(hwnd,&p);
+        return {p.x/(2.*percent)-1.,p.y/(1.7*percent)-1.};
+    }
+    void setPass(bool on) {
+        auto style=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
+        if(on) style|=WS_EX_TRANSPARENT;
+        else style&=~LONG_PTR(WS_EX_TRANSPARENT);
+        SetWindowLongPtrW(hwnd,GWL_EXSTYLE,style);
+        pass=on;
+    }
+    void menu() {
+        HMENU root=CreatePopupMenu();
+        if(!root) return;
+        auto item=[&](UINT id,const wchar_t* label,bool checked=false){
+            AppendMenuW(root,MF_STRING|(checked?MF_CHECKED:0),id,label);
+        };
+        auto sep=[&]{AppendMenuW(root,MF_SEPARATOR,0,nullptr);};
+        item(Call,L"凑过来"); item(Return,L"回去工作"); item(Tap,L"模拟敲键",typing);
+        item(Pass,L"鼠标穿透",pass); item(Reset,L"恢复位置和交互");
+        sep();
+        item(Small,L"40%",percent==40); item(Normal,L"100%",percent==100);
+        item(Large,L"140%",percent==140);
+        sep();
+        if(graphics) AppendMenuW(root,MF_DISABLED|MF_GRAYED,0,graphics->description.c_str());
+        item(AutoGPU,L"自动 · 优先独显",pref==Preference::Auto);
+        item(FastGPU,L"优先独显",pref==Preference::Discrete);
+        item(LowGPU,L"优先核显",pref==Preference::Integrated);
+        item(SystemGPU,L"系统顺序",pref==Preference::System);
+        item(SavePower,L"自动模式下用电池时优先核显",saver);
+        sep(); item(Quit,L"退出");
+        POINT pos{}; GetCursorPos(&pos);
+        SetForegroundWindow(hwnd);
+        UINT cmd=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,pos.x,pos.y,0,hwnd,nullptr);
+        DestroyMenu(root);
+        PostMessageW(hwnd,WM_NULL,0,0);
+        switch(cmd){
+        case Call: motion.beckon(pointer()); break;
+        case Return: motion.retreat(); break;
+        case Tap: typing=!typing; motion.setTyping(typing); break;
+        case Pass: setPass(!pass); break;
+        case Reset: setPass(false); percent=100; home(); break;
+        case Quit: DestroyWindow(hwnd); break;
+        case SavePower: saver=!saver; rebuild=true; break;
+        case Small: case Normal: case Large:{
+            RECT r{}; GetWindowRect(hwnd,&r);
+            percent=cmd==Small?40:cmd==Normal?100:140;
+            resize(r.right-percent*4,r.bottom-MulDiv(340,percent,100)); break;
+        }
+        case AutoGPU: case FastGPU: case LowGPU: case SystemGPU:
+            pref=Preference(cmd-AutoGPU); rebuild=true; break;
+        }
+    }
+    LRESULT event(UINT msg,WPARAM w,LPARAM l) {
+        if(msg==taskbar){tray();return 0;}
+        switch(msg) {
+        case WM_CREATE: tray();return 0;
+        case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
+        case WM_NCHITTEST: return pass?HTTRANSPARENT:HTCLIENT;
+        case WM_ERASEBKGND: return 1;
+        case WM_LBUTTONDOWN:{
+            RECT r{};GetWindowRect(hwnd,&r);GetCursorPos(&down);
+            origin={r.left,r.top};pressed=true;drag=false;SetCapture(hwnd);return 0;
+        }
+        case WM_MOUSEMOVE:
+            if(pressed){
+                POINT p{};GetCursorPos(&p);
+                int dx=p.x-down.x,dy=p.y-down.y;
+                if(std::abs(dx)+std::abs(dy)>5 && !drag){drag=true;motion.retreat();}
+                if(drag) SetWindowPos(hwnd,nullptr,origin.x+dx,origin.y+dy,0,0,
+                                     SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+            }
+            return 0;
+        case WM_CAPTURECHANGED: pressed=false;return 0;
+        case WM_LBUTTONUP:
+            if(pressed && !drag) {
+                if(motion.approaching()) motion.retreat();
+                else motion.beckon(pointer());
+            }
+            pressed=false;ReleaseCapture();return 0;
+        case WM_RBUTTONUP: menu();return 0;
+        case trayMessage:
+            if(l==WM_RBUTTONUP) menu();
+            if(l==WM_LBUTTONUP) {setPass(false);home();}
+            return 0;
+        case WM_DISPLAYCHANGE: rebuild=true;return 0;
+        case WM_POWERBROADCAST:
+            if(w==PBT_APMSUSPEND){suspended=true;motion.resume();}
+            if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
+                suspended=false;motion.resume();rebuild=true;
+            }
+            if(w==PBT_APMPOWERSTATUSCHANGE && saver && pref==Preference::Auto) rebuild=true;
+            return TRUE;
+        case WM_DESTROY:
+            Shell_NotifyIconW(NIM_DELETE,&icon); PostQuitMessage(0);return 0;
+        }
+        return DefWindowProcW(hwnd,msg,w,l);
+    }
+    static LRESULT CALLBACK dispatch(HWND h,UINT msg,WPARAM w,LPARAM l) {
+        App* app=reinterpret_cast<App*>(GetWindowLongPtrW(h,GWLP_USERDATA));
+        if(msg==WM_NCCREATE){
+            app=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+            app->hwnd=h;
+            SetWindowLongPtrW(h,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(app));
+        }
+        return app?app->event(msg,w,l):DefWindowProcW(h,msg,w,l);
+    }
+public:
+    int run(HINSTANCE instance) {
+        WNDCLASSW wc{};wc.lpfnWndProc=dispatch;wc.hInstance=instance;
+        wc.hCursor=LoadCursorW(nullptr,IDC_HAND);wc.lpszClassName=L"PawCloser";
+        if(!RegisterClassW(&wc)) return 1;
+        if(!CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_NOREDIRECTIONBITMAP,
+               wc.lpszClassName,L"PawCloser",WS_POPUP,0,0,400,340,nullptr,nullptr,instance,this)) return 1;
+        home();
+        ShowWindow(hwnd,SW_SHOWNOACTIVATE);
+        using Clock=std::chrono::steady_clock;
+        auto last=Clock::now(),next=last;
+        try {
+            for(;;) {
+                MSG msg{};
+                while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                    if(msg.message==WM_QUIT) return 0;
+                    TranslateMessage(&msg);DispatchMessageW(&msg);
+                }
+                if(suspended){WaitMessage();continue;}
+                auto now=Clock::now();
+                if(now<next) {
+                    auto wait=std::chrono::ceil<std::chrono::milliseconds>(next-now).count();
+                    MsgWaitForMultipleObjectsEx(0,nullptr,DWORD(wait),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+                    continue;
+                }
+                motion.aim(pointer());
+                auto pose=motion.advance(std::chrono::duration<double>(now-last).count());
+                last=now;
+                if(rebuild){
+                    graphics.reset();
+                    graphics=connect(hwnd,pref,saver,nullptr,pose);
+                    rebuild=false;
+                } else {
+                    try { graphics->present(pose); }
+                    catch(HRESULT) {
+                        LUID failed=graphics->id;
+                        graphics.reset();
+                        graphics=connect(hwnd,pref,saver,&failed,pose);
+                    }
+                }
+                next=std::max(next+std::chrono::microseconds(16667),now);
+            }
+        } catch(HRESULT code) {
+            wchar_t error[160]{};
+            swprintf_s(error,L"无法创建或恢复透明图形设备 (0x%08X)。请检查显卡驱动。",unsigned(code));
+            MessageBoxW(nullptr,error,L"PawCloser",MB_ICONERROR);
+            DestroyWindow(hwnd);return 1;
+        }
+    }
+};
+}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int) {
+    SetProcessDPIAware();
+    HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if(FAILED(hr)) return 1;
+    int result=App{}.run(instance);
+    CoUninitialize(); return result;
+}

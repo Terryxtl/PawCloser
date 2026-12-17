@@ -16,3 +16,10 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: PawCloser-Windows-x64
+          path: build/Release/PawCloser.exe
+          if-no-files-found: error
+          retention-days: 14

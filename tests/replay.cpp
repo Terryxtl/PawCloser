@@ -1,0 +1,87 @@
+#include "../src/motion.hpp"
+#include "../src/adapters.hpp"
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+using namespace paw;
+#define CHECK(x) do { if(!(x)) {std::cerr<<"failed at line "<<__LINE__<<": "<<#x<<'\n'; std::exit(1);} } while(false)
+
+void compare(const Pose& a,const Pose& b){
+    CHECK(length(a.head-b.head)<1e-7 && length(a.chest-b.chest)<1e-7);
+    CHECK(length(a.gaze-b.gaze)<1e-7 && std::abs(a.tilt-b.tilt)<1e-7);
+    for(int j=0;j<2;j++){
+        CHECK(length(a.hands[j]-b.hands[j])<1e-7);
+        CHECK(length(a.feet[j]-b.feet[j])<1e-7);
+    }
+}
+std::vector<Pose> replay(int hz) {
+    Motion m;
+    std::vector<Pose> trace;
+    // Split frame intervals at input timestamps and at common 10 Hz samples.
+    double t=0;
+    int frame=1;
+    for(int i=0;i<100;i++) {
+        if(i==3) m.beckon({-1,-.5});
+        if(i==18) m.aim({1,0});
+        if(i==24) m.retreat();
+        if(i==30) m.beckon({-.72,1});
+        if(i==55) m.retreat();
+        double next=(i+1)*.1;
+        while(double(frame)/hz<=next+1e-10){
+            double stamp=double(frame++)/hz;
+            m.advance(stamp-t); t=stamp;
+        }
+        trace.push_back(m.advance(next-t)); t=next;
+    }
+    CHECK(trace[23].near>.6 && trace[28].near<trace[23].near);
+    CHECK(trace[54].near>.99 && trace.back().near<.001);
+    return trace;
+}
+void interruptions(){
+    Motion m;
+    auto last=m.state();
+    double maxHand=0,maxHead=0;
+    for(int i=0;i<240*40;i++){
+        if(i%1301==0) m.beckon({.7,-.8});
+        if(i%137==0) m.aim({i%2?1.:-1.,.5});
+        if(i%1301==602) m.retreat();
+        if(i==2500) m.resume();
+        m.advance(1./240);
+        auto p=m.state();
+        CHECK(std::isfinite(p.head.x) && p.hands[0].x<p.hands[1].x);
+        CHECK(length(last.feet[0]-p.feet[0])<1e-8 || length(last.feet[1]-p.feet[1])<1e-8);
+        maxHead=std::max(maxHead,length(p.head-last.head));
+        for(int j=0;j<2;j++) maxHand=std::max(maxHand,length(p.hands[j]-last.hands[j]));
+        last=p;
+    }
+    std::cout<<"peak displacement / tick: head "<<maxHead<<", paw "<<maxHand<<"\n";
+    CHECK(maxHead<3 && maxHand<4);
+    Motion a,b;
+    a.beckon({1,0}); b.beckon({1,0});
+    compare(a.advance(120),b.advance(.1));
+    for(int i=0;i<85;i++) a.advance(.1);
+    CHECK(!a.approaching() && a.state().near<.001);
+    CHECK(length(a.state().feet[0]-Point{118,278})<.11);
+    CHECK(length(a.state().feet[1]-Point{282,278})<.11);
+}
+void adapters(){
+    using G=GPU; using P=Preference;
+    std::vector<Adapter> all={{0,G::Integrated,false},{1,G::Discrete,true},{2,G::Discrete,false}};
+    CHECK(order(all,P::Auto,false,true).front().index==2);
+    CHECK(order(all,P::Auto,true,true).front().index==0);
+    CHECK(order(all,P::Discrete,true,true).front().index==2);
+    CHECK(order(all,P::System,false,false).front().index==0);
+    CHECK(order(all,P::Auto,false,false,2).front().index==0);
+    CHECK(order({all[2]},P::Auto,false,false,2).size()==1);
+    CHECK(order({all[1]},P::Auto,false,false).empty());
+    CHECK(order({all[0]},P::Auto,false,false).front().index==0);
+}
+int main(){
+    auto base=replay(240);
+    for(int hz:{30,60,120,144,165,240}) {
+        auto other=replay(hz);
+        for(size_t i=0;i<base.size();i++) compare(base[i],other[i]);
+        std::cout<<hz<<" Hz: "<<other.size()<<" samples passed\n";
+    }
+    interruptions(); adapters();
+}
