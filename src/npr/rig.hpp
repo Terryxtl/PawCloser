@@ -13,35 +13,86 @@ struct Pitch {
     Vec operator()(Vec p) const {return {p.x,c*p.y-s*p.z,s*p.y+c*p.z};}
 };
 
-// Each cross-section of the foreleg follows the shoulder, elbow and
-// wrist with quadratic weights. The plane of the section turns with the arm.
-struct Foreleg {
-    Vec wrist,shoulder,elbow;
-    Pitch tilt;
-    Foreleg(float side,Vec paw,float bend,float lift,float sway)
-      :wrist(paw+Vec{-side*(13-7*bend), -5+6*bend,-10+8*bend}),
-       shoulder{side*(49-5*bend)+sway,145-65*bend+45*lift,30+5*bend},
-       elbow((wrist+shoulder)*.5f+Vec{0,-27*bend,-30*bend}),
-       tilt(.30805f-std::atan2(wrist.z-shoulder.z,shoulder.y-wrist.y)) {}
-    Vec skin(Vec p,float side) const {
-        float y=(p.y-79)/66,t=(y+1)*.5f;
-        Vec center=blend(blend(wrist,elbow,t),blend(elbow,shoulder,t),t);
-        Vec offset={p.x-side*(35+14*y),0,p.z-(51-21*y)};
-        return center+tilt(offset);
+// Local axes are evaluated once per ring. Both legs and spine keep their
+// original vertex order, so paint coordinates never slide across the skin.
+struct Ring {
+    Vec center,x,z;
+    Vec point(const Vertex& v) const {return center+x*v.u+z*v.v;}
+};
+
+struct Trunk {
+    Ring rows[torsoRows+1];
+    Trunk(float ext,float lift,float sway,float bob) {
+        Pitch turn(ext*pi*.5f);
+        for(int i=0;i<=torsoRows;i++){
+            auto a=seated[i],b=extended[i];
+            float w=a.width+(b.width-a.width)*ext;
+            float depth=((a.front-a.back)*(1-ext)+(b.back-b.front)*ext)*.5f;
+            Vec base={0,a.along,(a.back+a.front)*.5f};
+            Vec low={0,(b.front+b.back)*.5f,b.along};
+            Vec center=blend(base,low,ext);
+            // The upper spine follows the head, while the pelvis leads the fold.
+            float shoulder=ease((i-6)/11.f);
+            center.y+=90*lift+(68-56*shoulder)*ext*(1-ext)+bob*.45f;
+            center.x=sway*(i*.1f-1);
+            rows[i]={center,{w,0,0},turn({0,0,depth})};
+        }
     }
 };
 
-// Short, rounded lower leg links the haunch to the heel during extension.
-struct Hindleg {
-    Vec hip,heel;
-    Pitch tilt;
-    Hindleg(float side,Vec paw,float reach,float lift,float sway)
-      :hip{side*(61-10*reach)-sway,49+47*lift,-4-74*reach},
-       heel(paw+Vec{-side*10,-1,-12}),
-       tilt(std::atan2(hip.z-heel.z,hip.y+12-heel.y)) {}
-    Vec shin(Vec p,float side) const {
-        float t=(p.y-6)/60;
-        return blend(heel,hip+Vec{0,12,0},t)+tilt({p.x-side*70,0,p.z-8});
+struct Leg {
+    Vec foot,root,bend;
+    Pitch pitch;
+    bool fore;
+    Leg(Vec paw,Vec joint,Vec curve,bool front)
+      :foot(paw+Vec{0,0,-4}),root(joint),bend(curve),
+       pitch(std::atan2(root.z-foot.z,root.y-foot.y)),fore(front) {}
+    Vec point(const Vertex& v,int row) const {
+        float t=float(row)/(fore?14:19);
+        float arch=4*t*(1-t);
+        Vec center=blend(foot,root,t)+bend*arch;
+        if(!fore) center.z-=7*std::sin(2*pi*t)*arch;
+        float caps=std::sqrt(std::min({1.f,t*10,(1-t)*3.6f}));
+        float muscle=ease((t-.12f)/.68f);
+        float width=fore?12+8*muscle:11+13*muscle;
+        float depth=fore?13+12*muscle:12+17*muscle;
+        return center+pitch({width*v.u*caps,0,depth*v.v*caps});
+    }
+};
+
+struct TailBend {
+    Ring rows[tailRows+1];
+    TailBend(float ext,float lift,float phase,float drive,float breath) {
+        constexpr Vec low[]={{-5,55,-63},{-15,51,-89},{-33,44,-111},
+            {-57,34,-129},{-85,25,-135},{-110,20,-123},{-132,20,-101},
+            {-146,25,-80},{-152,34,-59}};
+        constexpr Vec high[]={{0,119,-65},{-6,130,-90},{-10,146,-120},
+            {-25,173,-141},{-51,200,-147},{-76,222,-140},{-88,238,-126},
+            {-81,244,-102},{-64,237,-80}};
+        constexpr Vec stalking[]={{0,79,-70},{-7,83,-88},{-17,92,-117},
+            {-32,108,-142},{-56,131,-151},{-78,154,-147},{-91,170,-133},
+            {-83,175,-109},{-65,171,-84}};
+        Vec knots[9];
+        for(int i=0;i<9;i++){
+            float t=(i-1)/6.f;
+            float arc=4*lift*(1-lift);
+            Vec raised=blend(low[i],high[i],lift);
+            // A separate arch keeps the tail long through the low gait.
+            raised=raised+(stalking[i]-blend(low[i],high[i],.5f))*arc;
+            knots[i]=blend(tucked[i],raised,ext);
+            knots[i].x+=t*t*(drive*7*std::sin(phase-2*t)+breath*4);
+            knots[i].y+=t*t*(drive*5*std::cos(phase-3*t)+breath*4);
+        }
+        // Parallel transport avoids a twist where the tip turns back.
+        Vec axis=unit(Vec{-ext,0,1-ext});
+        for(int i=0;i<=tailRows;i++){
+            float t=float(i)/tailRows;
+            Vec tangent=unit(tailPoint(t+.001f,knots)-tailPoint(t-.001f,knots));
+            Vec x=unit(cross(tangent,axis));
+            axis=cross(x,tangent);
+            float r=tailRadius(t);
+            rows[i]={tailPoint(t,knots),x*r,axis*r};
+        }
     }
 };
 
@@ -51,47 +102,39 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
     float sway=pose.drive*5*std::sin(phase);
     float bob=pose.drive*3*std::cos(2*phase)+1.35f*pose.breath;
     float ext=pose.chest,lift=pose.hip;
-    float raise=std::min(lift,pose.head);
-    Pitch spine(1.45f*ext),neck(.105f*pose.head-.16f*raise+.018f*bob);
-    Vec skull={.55f*sway,201-96*pose.head+72*raise+bob,21+63*pose.head-9*raise};
-    Vec torso={0,91-17*ext+66*ext*(1-ext)+40*lift+.4f*(bob+1.35f),-10-23*ext};
-    Foreleg arms[]={{-1,pose.paw[0],ext,lift,sway},{1,pose.paw[1],ext,lift,sway}};
-    Hindleg hind[]={{-1,pose.paw[2],pose.reach,lift,sway},{1,pose.paw[3],pose.reach,lift,sway}};
-    // The curl unrolls behind the hip as it lowers. Delay the tip on each
-    // step and keep the root inside the rump.
-    Vec curl[43];
-    Pitch unroll(.84f*pose.tail);
-    for(int j=0;j<=42;j++){
-        float t=j/42.f;
-        float wave=std::sin(phase-3*t)*pose.drive;
-        curl[j]={t*t*(-13*pose.tail+5*wave+6*pose.breath)-sway*(1-t),
-                 -9*pose.tail+(1-.55f*t)*53*lift+t*t*6*wave,
-                 -98*pose.tail+7*wave*t};
-    }
+    float raise=std::min(lift,ext);
+    Pitch neck(.10f*pose.head-.16f*raise+.016f*bob);
+    Vec skull={.55f*sway,229-146*ext+100*raise+22*(ext-pose.head)+bob,21+79*ext-3*raise};
+    Trunk torso(ext,raise,sway,bob);
+    auto front=[&](float side,int i) {
+        return Leg(pose.paw[i],{side*(30-14*ext)+sway,166-84*ext+94*raise,20+29*ext},
+                   {side*(5-2*raise),-10*ext,-3-13*ext+14*raise},true);
+    };
+    auto rear=[&](float side,int i) {
+        return Leg(pose.paw[2+i],{side*(42-24*ext)-sway,
+                   112-31*ext+90*raise,-25-53*ext},
+                   {side*4,0,8-15*ext+12*raise},false);
+    };
+    Leg arms[]={front(-1,0),front(1,1)},hind[]={rear(-1,0),rear(1,1)};
+    TailBend tail(pose.tail,lift,phase,pose.drive,pose.breath);
     for(size_t i=0;i<out.size();++i) {
         auto b=mesh.bindings[i];
         auto& v=mesh.vertices[i];
-        float side=b.side?1.f:-1.f;
         Vec p=v.p;
         switch(b.part){
         case Part::Skull:
-            p=skull+neck(p-Vec{0,201,21});
+            p=skull+neck({.76f*p.x,.75f*(p.y-201),.68f*(p.z-21)});
             break;
-        case Part::Torso:{
-            Vec local=p-Vec{0,91,-10};
-            local.x+=sway*local.y/91;
-            local.y*=1+.24f*ext;
-            p=torso+spine(local);
+        case Part::Torso: p=torso.rows[b.ring].point(v);break;
+        case Part::Arm: p=arms[b.side].point(v,b.ring);break;
+        case Part::Thigh: p=hind[b.side].point(v,b.ring);break;
+        case Part::ForePaw: p=p+(pose.paw[b.side]-Posture{}.paw[b.side]); break;
+        case Part::HindPaw: p=p+(pose.paw[2+b.side]-Posture{}.paw[2+b.side]); break;
+        case Part::Curl:{
+            const auto& r=tail.rows[b.ring];
+            p=r.center+r.x*b.radial+r.z*v.v;
             break;
         }
-        case Part::Arm: p=arms[b.side].skin(p,side); break;
-        case Part::ForePaw: p=p+(pose.paw[b.side]-Vec{side*34,18,82}); break;
-        case Part::Thigh:
-            p=p+(hind[b.side].hip-Vec{side*61,49,-4});
-            break;
-        case Part::Shin: p=hind[b.side].shin(p,side); break;
-        case Part::HindPaw: p=p+(pose.paw[2+b.side]-Vec{side*82,17,39}); break;
-        case Part::Curl: p=unroll(p)+curl[int(v.u*42+.5f)];break;
         }
         out[i]={p,{}};
     }

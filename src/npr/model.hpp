@@ -26,23 +26,50 @@ inline constexpr float pi=3.14159265f;
 // the surface, including the eye domes, ears and curved tail.
 enum Paint { Fur, Head, Bib, Ear, Eye, Cream, Nose, Whisker, Tail };
 struct Vertex { Vec p,n; float u,v,paint; };
-enum class Part { Torso, Thigh, Shin, HindPaw, Arm, ForePaw, Curl, Skull };
-struct Binding { Part part; int side; };
+enum class Part { Torso, Thigh, HindPaw, Arm, ForePaw, Curl, Skull };
+struct Binding { Part part; int side; int ring=0; float radial=0; };
 struct Mesh {
     std::vector<Binding> bindings;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
 };
-inline Vec tailPoint(float t) {
-    // Catmull-Rom through the rump, floor arc, lifted curl and tip.
-    constexpr Vec knots[]={{0,42,-38},{-32,26,-50},{-77,19,-55},
-        {-122,29,-43},{-148,62,-22},{-145,99,-4},
-        {-118,114,12},{-93,110,27},{-73,99,41}};
+// A section travels from the rump to the neck. Seated sections specify
+// height, half-width, back and front. When extended they specify depth,
+// half-width, back height and belly height above the floor (before lift).
+struct Section {float along,width,back,front;};
+inline constexpr Section seated[]={
+    {6,0,-19,-19},{7,32,-43,8},{11,51,-59,24},{19,64,-68,35},
+    {32,72,-74,43},{50,76,-76,47},{69,77,-74,49},{86,76,-70,50},
+    {103,73,-65,51},{119,69,-60,51},{134,65,-55,50},{148,60,-49,49},
+    {161,55,-43,48},{173,51,-38,47},{184,48,-34,46},{195,45,-30,45},
+    {204,42,-26,43},{212,37,-21,41},{219,30,-15,37},{224,20,-6,31},
+    {227,0,14,14}
+};
+inline constexpr Section extended[]={
+    {-119,0,54,54},{-117,14,68,39},{-111,26,80,27},{-102,36,89,19},
+    {-90,43,95,15},{-76,46,98,14},{-61,46,98,15},{-46,43,96,17},
+    {-31,40,93,16},{-16,39,90,12},{0,40,88,8},{16,43,87,5},
+    {31,46,87,4},{45,48,89,4},{58,48,94,6},{69,46,100,11},
+    {79,42,104,18},{88,36,105,27},{96,28,101,36},{102,18,92,48},
+    {105,0,72,72}
+};
+inline constexpr int torsoRows=int(sizeof(seated)/sizeof(Section))-1;
+static_assert(sizeof(extended)==sizeof(seated));
+
+inline Vec tailPoint(float t,const Vec (&knots)[9]) {
     float f=t*6;
     int k=std::clamp(int(f),0,5);
     float a=f-k;
     auto p=knots[k],q=knots[k+1],r=knots[k+2],s=knots[k+3];
     return q+((r-p)+((p*2-q*5+r*4-s)+(q*3-p-r*3+s)*a)*a)*(.5f*a);
+}
+inline constexpr Vec tucked[]={{-14,54,-35},{-40,43,-40},{-68,36,-43},
+    {-94,36,-40},{-114,48,-34},{-130,68,-26},{-149,78,-17},
+    {-166,79,-8},{-183,77,1}};
+inline constexpr int tailRows=42;
+inline float tailRadius(float t){
+    float cap=std::clamp((t-.92f)/.08f,0.f,1.f);
+    return (t<=0||t>=1)?0.f:(10.6f+.9f*t)*std::sqrt(1-cap*cap);
 }
 class Sculpt {
     Mesh mesh;
@@ -68,8 +95,9 @@ class Sculpt {
         for(int j=0;j<=rows;++j){
             for(int i=0;i<(j==0||j==rows?1:sides);++i){
                 float a=2*pi*i/sides;
-                auto s=surface(float(j)/rows,std::sin(a),std::cos(a));
-                mesh.bindings.push_back(binding);
+                float radial=std::sin(a);
+                auto s=surface(float(j)/rows,radial,std::cos(a));
+                mesh.bindings.push_back({binding.part,binding.side,j,radial});
                 mesh.vertices.push_back({s.p,{},s.u,s.v,float(paint)});
             }
         }
@@ -118,9 +146,9 @@ class Sculpt {
             // highlights use local coordinates, never a camera-facing quad.
             sweep(Eye,32,16,[=](float t,float s,float c)->Sample{
                 Vec q=sphere(t,s,c);
-                return {{side*40+22*q.x+side*5*q.z,
-                         188+22*q.y+side*3*q.x,
-                         82-10*side*q.x+2*q.y+10*q.z},side*q.x,q.y};
+                return {{side*38+25*q.x+side*5*q.z,
+                         198+24*q.y+side*3*q.x,
+                         85-11*side*q.x+q.y+11*q.z},side*q.x,q.y};
             });
             for(float row:{0.f,1.f}) {
                 stroke(Whisker,6,12,{0,0,1},[=](float t)->Vec{
@@ -136,38 +164,35 @@ class Sculpt {
         });
     }
     void body() {
-        sweep(Bib,32,20,[](float t,float s,float c)->Sample{
-            Vec q=sphere(t,s,c);
-            float r=1-.31f*q.y;
-            return {{78*r*q.x,91+91*q.y,-10+66*r*q.z}};
+        sweep(Bib,32,torsoRows,[](float t,float s,float c)->Sample{
+            auto k=seated[int(t*torsoRows+.5f)];
+            return {{s*k.width,k.along,(k.back+k.front+(k.front-k.back)*c)*.5f},s,c};
         });
         for(float side:{-1.f,1.f}){
             binding={Part::Thigh,side>0?1:0};
-            oval(Fur,{side*61,49,-4},{44,49,49},20,12,-side*10);
-            binding.part=Part::Shin;
-            oval(Fur,{side*70,36,8},{18,30,17},12,9);
+            // A single continuous contour from the heel through the hock
+            // and folded knee to the hip. Radial coordinates survive posing.
+            sweep(Fur,16,19,[=](float t,float s,float c)->Sample{
+                float r=std::sin(t*pi);
+                return {{side*(57-15*t)+22*s*r,9+94*t,29-57*t+30*c*r},s,c};
+            });
             binding.part=Part::HindPaw;
-            oval(Cream,{side*82,17,39},{21,17,28},16,10);
+            oval(Cream,{side*56,11,35},{14,11,18},16,10);
             binding.part=Part::Arm;
-            // The sitting forelegs converge towards the two weight-bearing paws.
             sweep(Fur,20,14,[=](float t,float s,float c)->Sample{
-                Vec q=sphere(t,s,c);
-                return {{side*(35+14*q.y+8*(1-q.y*q.y))+q.x*23,
-                         79+66*q.y,51-21*q.y+q.z*23}};
+                float r=std::sin(t*pi);
+                return {{side*(21+11*t)+s*19*r,9+148*t,67-48*t+21*c*r},s,c};
             });
             binding.part=Part::ForePaw;
-            oval(Cream,{side*34,18,82},{22,18,24},22,12);
+            oval(Cream,{side*21,12,67},{15,12,17},22,12);
             for(int i=-1;i<=1;++i)
-                oval(Cream,{side*34+11*i,13,94.f-2*std::abs(i)},
-                     {10,13,12.5f},12,8);
+                oval(Cream,{side*21+7*i,9,75.f-1.5f*std::abs(i)},
+                     {7,9,9},12,8);
         }
         binding.part=Part::Curl;
-        stroke(Tail,16,42,{0,0,1},[](float t)->Vec{
-            return tailPoint(t);
-        },[](float t){
-            float cap=std::clamp((t-.90f)/.10f,0.f,1.f);
-            return (15+3*t)*std::sqrt(1-cap*cap);
-        });
+        stroke(Tail,16,tailRows,{0,0,1},[](float t)->Vec{
+            return tailPoint(t,tucked);
+        },tailRadius);
     }
 public:
     Mesh build() {

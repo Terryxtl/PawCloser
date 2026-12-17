@@ -49,14 +49,18 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
             }
         }
         context->Unmap(copy.Get(),0);
-        valid&=solid>d.Width*d.Height/6 && solid<d.Width*d.Height*3/4;
+        // A standing front view exposes the space between the legs.
+        // Check the footprint of the short poses separately from sitting.
+        UINT area=d.Width*d.Height;
+        if(step<8 || step==13) valid&=solid>area/5 && solid<area/3;
+        else valid&=solid>area/9 && solid<area/5;
         if(renderer.sampleCount()>1) valid&=partial>0;
         if(step==0) valid&=gold[0]>30 && gold[1]>30 && paws[0]>80 && paws[1]>80;
         if(step==4) valid&=gold[0]+gold[1]==0;
-        if(step==8 || step==9) valid&=top>d.Height/3;
+        if(step==8 || step==9) valid&=top>d.Height*45/100 && top<d.Height*55/100;
         if(step==8) valid&=gold[0]>20 && gold[1]>20;
         if(step==9) valid&=gold[0]+gold[1]==0;
-        if(step==10 || step==11) valid&=top>d.Height/5 && top<d.Height/3;
+        if(step==10 || step==11) valid&=top>d.Height/3 && top<d.Height*42/100;
         if(step==12 || step==13) valid&=top<d.Height/5;
         if(!valid) {
             std::fprintf(stderr,"step %d: solid %u partial %u gold %u/%u paws %u/%u\n",

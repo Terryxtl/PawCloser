@@ -23,8 +23,9 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         }
     } else if(region==Bib){
         float tuft=sin(p.x*1.6f)+.6f*sin(p.x*2.5f);
-        float chest=p.y-76.f-1.23f*abs(p.x+2.f)+tuft;
-        if(p.z>10.f) base=lerp(sable,milk,smoothstep(-1.f,1.f,chest));
+        float chest=p.y-111.f-1.36f*abs(p.x+2.f)+tuft;
+        float wrap=smoothstep(.35f,.42f,v);
+        base=lerp(sable,milk,wrap*smoothstep(-1.f,1.f,chest));
     } else if(region==Ear){
         float height=(p.y-207.f)/95.f;
         float inner=smoothstep(.665f,.725f,v)*smoothstep(.265f,.3f,height)
@@ -48,9 +49,9 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         return lerp(eye,lerp(sable,ink,lidLine),cover);
     } else if(region==Cream){
         base=milk;
-        if(p.z>99.f) {
-            float crease=abs(abs(abs(p.x)-34.f)-5.5f-.009f*sq(p.y-13.f));
-            float seam=(1.f-smoothstep(.1f,.91f,crease))*(1.f-smoothstep(15.f,23.f,p.y));
+        if(p.z>78.f) {
+            float crease=abs(abs(abs(p.x)-21.f)-3.5f-.012f*sq(p.y-9.f));
+            float seam=(1.f-smoothstep(.1f,.91f,crease))*(1.f-smoothstep(10.f,15.f,p.y));
             base=lerp(milk,float3(.63f,.44f,.33f),seam);
         }
     } else if(region==Nose){
@@ -71,7 +72,11 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
     float3 shade=base*value+bounce*rim;
     if(region==Fur || region==Head || region==Bib || region==Tail || region==Ear) {
         // A narrow reflected contour keeps dark fur legible on dark desktops.
-        if(base.x<.4f) return shade+float3(.093f,.072f,.069f)*(1.f-smoothstep(.05f,.17f,n.z));
+        if(base.x<.4f) {
+            float edge=1.f-smoothstep(.06f,.18f,n.z);
+            if(region==Fur) edge*=1.f+.9f*(1.f-smoothstep(60.f,120.f,p.y));
+            return shade+float3(.093f,.072f,.069f)*edge;
+        }
     }
     return lerp(shade,ink,.83f*(1.f-smoothstep(.065f,.224f,n.z)));
 }

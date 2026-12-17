@@ -15,7 +15,7 @@ struct Posture {
     double distance=0;
     float phase=0,breath=0,blink=0;
     // Fore left/right, hind left/right, in the travelling turntable frame.
-    std::array<Vec,4> paw={Vec{-34,18,82},{34,18,82},{-82,17,39},{82,17,39}};
+    std::array<Vec,4> paw={Vec{-21,12,67},{21,12,67},{-56,11,35},{56,11,35}};
 };
 
 class Animator {
@@ -64,10 +64,10 @@ class Animator {
         if(action==Action::Crawl){
             // Stagger the first four contacts before moving the pelvis.
             float z=(i<2?86.f:-86.f)+78*(onset[i]-.33f);
-            return i<2?Vec{side*40,18,z}:Vec{side*62,17,z};
+            return i<2?Vec{side*30,12,z}:Vec{side*34,11,z};
         }
-        if(i<2) return {side*40,18,action==Action::Lie?130.f:54.f};
-        return {side*62,17,action==Action::Lie?-46.f:-95.f};
+        if(i<2) return {side*30,12,action==Action::Lie?133.f:63.f};
+        return {side*34,11,action==Action::Lie?-39.f:-85.f};
     }
     bool planted() const {
         for(int i=0;i<4;i++){

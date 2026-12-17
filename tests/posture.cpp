@@ -30,6 +30,36 @@ static void geometry(const Mesh& mesh,const Surface& surface) {
         check(dot(cross(b.p-a.p,c.p-a.p),a.n+b.n+c.n)>0,"folded skin");
     }
 }
+static void silhouette(const Mesh& mesh,const Surface& skin,int frame) {
+    // Measure the posed mesh rather than the input control points.
+    float halfHip=0,halfNeck=0,waist=0,chest=0,belly=500,flank=500,rump=0,back=0;
+    for(size_t i=0;i<skin.size();i++) {
+        if(mesh.bindings[i].part!=Part::Torso) continue;
+        Vec v=skin[i].p;
+        halfHip=std::max(halfHip,std::abs(v.x));
+        if(v.y>165 && v.y<180) halfNeck=std::max(halfNeck,std::abs(v.x));
+        if(v.z>25 && v.z<55) {
+            chest=std::max(chest,std::abs(v.x));
+            belly=std::min(belly,v.y);
+        }
+        if(v.z> -40 && v.z< -23) {
+            waist=std::max(waist,std::abs(v.x));
+            flank=std::min(flank,v.y);
+        }
+        if(v.z< -50) rump=std::max(rump,v.y);
+        if(std::abs(v.z)<20) back=std::max(back,v.y);
+    }
+    if(frame==1) {
+        check(halfHip>=70 && halfHip<=81 && halfNeck>40 && halfNeck<halfHip*.75f,
+              "seated shoulders must taper into the neck");
+        return;
+    }
+    check(chest>44 && waist<chest*.9f && flank>belly+7 && rump>back+5,
+          "lost waist, flank tuck or back curve");
+    if(frame==180) check(belly<8,"prone body floats");
+    if(frame==390) check(belly>40 && belly<57,"crawl height");
+    if(frame==570) check(belly>85 && belly<101,"standing legs obscured");
+}
 int main(){
     Mesh mesh=Sculpt{}.build();
     check(mesh.vertices.size()==mesh.bindings.size(),"missing binding");
@@ -42,9 +72,10 @@ int main(){
         auto p=demo.advance(1./60);
         deform(mesh,p,skin);
         geometry(mesh,skin);
+        if(f==1 || f==180 || f==390 || f==570) silhouette(mesh,skin,f);
         int grounded=0;
         for(int i=0;i<4;i++){
-            float floor=i<2?18.f:17.f;
+            float floor=i<2?12.f:11.f;
             Vec foot=p.paw[i],old=last.paw[i],d=foot-old;
             if(foot.y==floor) {
                 ++grounded;

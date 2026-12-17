@@ -10,9 +10,9 @@
 
 **三维动作预览**　右键猫或托盘图标，勾选「3D 奶牛猫转台」。默认循环演示坐下、伸爪趴下、低身爬行、站起和重新落座。左键暂停或继续，右键可随时改选动作和视角。爬行时镜头跟随身体，窗口位置保持不变。取消勾选回到 2D 互动工作台。
 
-[三维转台与测试说明](docs/NPR.md) · [三档尺寸与壁纸](docs/art/npr-scales.webp)
+[三维转台与测试说明](docs/NPR.md) · [初版三档尺寸与壁纸](docs/art/npr-scales.webp)
 
-![同一套三维网格的正面、斜侧面、侧面和背面](docs/art/npr-views.webp)
+本轮重新调整了头身比例、肩颈和腰腹曲线。查看新版体态请运行最新构建，旧版坐姿四视图保留在[造型记录](docs/NPR.md)中。
 
 [25 秒 Windows 动作合集](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [重新录制](docs/PROTOTYPE.md#record) · [角色评审稿](docs/STUDY.md) · [三档桌面尺寸](docs/art/scales.svg) · [构建、操作与测试记录](docs/PROTOTYPE.md)
 
