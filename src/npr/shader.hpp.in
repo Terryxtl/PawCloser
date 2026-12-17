@@ -1,0 +1,7 @@
+#pragma once
+namespace paw::npr {
+inline constexpr char shader[]=R"paw(
+@COAT@
+@TURNTABLE@
+)paw";
+}

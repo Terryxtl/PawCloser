@@ -1,0 +1,108 @@
+// Offline reference, for art review on a machine without D3D. Render a
+// fixed rest mesh from any angle or stream a full revolution as RGB24.
+#include "../src/npr/view.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
+
+namespace paw::npr {
+using float3=Vec;
+using std::abs;
+using std::max;
+using std::min;
+using std::sin;
+static float smoothstep(float lo,float hi,float x) {
+    float f=std::clamp((x-lo)/(hi-lo),0.f,1.f);
+    return f*f*(3-2*f);
+}
+static Vec lerp(Vec a,Vec b,float t){return a+(b-a)*t;}
+#include "../src/npr/coat.hlsl"
+
+class Frame {
+    int w,h;
+    std::vector<Vec> colour;
+    std::vector<float> depth;
+    struct Point {Vec p,n;};
+    void triangle(const Vertex* v,const uint32_t* i,const Point* points) {
+        auto a=points[i[0]],b=points[i[1]],c=points[i[2]];
+        Vec ab=b.p-a.p,ac=c.p-a.p;
+        float det=ab.x*ac.y-ab.y*ac.x;
+        if(det>=-1.e-7f) return;
+        int left=max(0,int(min({a.p.x,b.p.x,c.p.x})));
+        int right=min(w-1,int(max({a.p.x,b.p.x,c.p.x})));
+        int top=max(0,int(min({a.p.y,b.p.y,c.p.y})));
+        int bottom=min(h-1,int(max({a.p.y,b.p.y,c.p.y})));
+        auto& A=v[i[0]];auto& B=v[i[1]];auto& C=v[i[2]];
+        for(int y=top;y<=bottom;y++) for(int x=left;x<=right;x++){
+            float dx=x+.5f-a.p.x,dy=y+.5f-a.p.y;
+            float u=(dx*ac.y-dy*ac.x)/det,t=(dy*ab.x-dx*ab.y)/det,l=1-u-t;
+            if(u<0||t<0||l<0) continue;
+            int at=y*w+x;
+            float z=a.p.z+ab.z*u+ac.z*t;
+            if(z>=depth[at]) continue;
+            depth[at]=z;
+            colour[at]=coat(A.p*l+B.p*u+C.p*t,unit(a.n*l+b.n*u+c.n*t),
+                            A.u*l+B.u*u+C.u*t,A.v*l+B.v*u+C.v*t,int(A.paint));
+        }
+    }
+public:
+    Frame(int width,int height):w(width),h(height),colour(w*h),depth(w*h){}
+    void render(const Mesh& mesh,View view,int bg){
+        std::fill(depth.begin(),depth.end(),512.f);
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++){
+            Vec paper={.912f,.912f,.862f};
+            if(bg==1) paper={.137f,.156f,.190f};
+            if(bg==2) paper=((x+2*y)/(w/12))%2?Vec{.58f,.685f,.62f}:Vec{.88f,.799f,.689f};
+            float d=sq((x*400.f/w-200)/120)+sq((y*340.f/h-319)/16);
+            colour[y*w+x]=paper*(1-.18f*std::max(0.f,1-d));
+        }
+        std::vector<Point> projected;
+        for(auto& v:mesh.vertices){
+            auto p=view.project(v.p);
+            p.x*=w/400.f;p.y*=h/340.f;
+            projected.push_back({p,view.rotate(v.n)});
+        }
+        for(size_t i=0;i<mesh.indices.size();i+=3)
+            triangle(mesh.vertices.data(),mesh.indices.data()+i,projected.data());
+    }
+    bool write(int samples) const {
+        std::vector<unsigned char> row;
+        for(int y=0;y<h;y+=samples) {
+            row.clear();
+            for(int x=0;x<w;x+=samples) {
+                Vec sum{};
+                for(int j=0;j<samples;j++) for(int i=0;i<samples;i++)
+                    sum=sum+colour[(y+j)*w+x+i];
+                for(float c:{sum.x,sum.y,sum.z})
+                    row.push_back(static_cast<unsigned char>(std::clamp(c/(samples*samples),0.f,1.f)*255+.5f));
+            }
+            if(std::fwrite(row.data(),1,row.size(),stdout)!=row.size()) return false;
+        }
+        return true;
+    }
+};
+}
+int main(int argc,char** argv) {
+    using namespace paw::npr;
+#ifdef _WIN32
+    if(_setmode(_fileno(stdout),_O_BINARY)==-1) return 1;
+#endif
+    bool reel=argc>1 && std::string(argv[1])=="--reel";
+    int scale=argc>2?std::atoi(argv[2]):100;
+    int bg=argc>3?std::atoi(argv[3]):0;
+    if(scale<10||scale>300||scale%10||bg<0||bg>2) return 2;
+    int w=scale*4,h=scale*34/10,aa=reel?2:4;
+    Mesh mesh=Sculpt{}.build();
+    Frame frame(w*aa,h*aa);
+    if(!reel) std::printf("P6\n%d %d\n255\n",w,h);
+    for(int i=0;i<(reel?480:1);i++){
+        float angle=reel?i*2*pi/480:(argc>1?float(std::atof(argv[1])):0)*pi/180;
+        frame.render(mesh,View(angle),bg);
+        if(!frame.write(aa)) return 1;
+    }
+    return 0;
+}

@@ -24,3 +24,22 @@ if(WIN32)
   target_link_libraries(render_test PRIVATE d3d11 d2d1 dxgi)
   add_test(NAME render COMMAND render_test)
 endif()
+
+add_executable(turntable tools/turntable.cpp)
+add_executable(model_test tests/model.cpp)
+add_test(NAME model COMMAND model_test)
+
+if(WIN32)
+  # Embed the exact shader sources. No artwork or loose HLSL files to deploy.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+               src/npr/coat.hlsl src/npr/turntable.hlsl)
+  file(READ src/npr/coat.hlsl COAT)
+  file(READ src/npr/turntable.hlsl TURNTABLE)
+  configure_file(src/npr/shader.hpp.in npr_shader.hpp @ONLY)
+  add_executable(npr_test tests/npr_win.cpp)
+  foreach(target PawCloser npr_test)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(${target} PRIVATE d3d11 d3dcompiler)
+  endforeach()
+  add_test(NAME npr COMMAND npr_test)
+endif()

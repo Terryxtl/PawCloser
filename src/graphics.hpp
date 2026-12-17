@@ -1,6 +1,7 @@
 #pragma once
 #include "adapters.hpp"
 #include "desk.hpp"
+#include "npr/renderer.hpp"
 #include "d2d_canvas.hpp"
 #include <d3d11.h>
 #include <d3d12.h>
@@ -31,11 +32,12 @@ class Graphics {
     ComPtr<ID2D1DeviceContext> dc;
     ComPtr<ID2D1Bitmap1> bitmap;
     std::unique_ptr<D2DCanvas> canvas;
+    std::unique_ptr<npr::Renderer> model;
     double scale=1;
 public:
     LUID id{};
     std::wstring description;
-    void open(HWND window,IDXGIFactory2* dxgi,IDXGIAdapter1* adapter,UINT w,UINT h) {
+    void open(HWND window,IDXGIFactory2* dxgi,IDXGIAdapter1* adapter,UINT w,UINT h,bool preview) {
         check(D3D11CreateDevice(adapter,D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                 nullptr,0,D3D11_SDK_VERSION,&device,nullptr,nullptr));
         ComPtr<IDXGIDevice> surfaceDevice;
@@ -54,6 +56,14 @@ public:
         check(composition->CreateVisual(&visual));
         check(visual->SetContent(swap.Get()));
         check(target->SetRoot(visual.Get()));
+        if(preview) {
+            ComPtr<ID3D11Texture2D> backBuffer;
+            check(swap->GetBuffer(0,IID_PPV_ARGS(&backBuffer)));
+            model=std::make_unique<npr::Renderer>(device.Get(),backBuffer.Get());
+            description+=L" · 3D "+std::to_wstring(model->sampleCount())+L"×";
+            check(composition->Commit());
+            return;
+        }
         check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()));
         check(factory->CreateDevice(surfaceDevice.Get(),&d2d));
         check(d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
@@ -67,7 +77,12 @@ public:
         scale=w/400.;
         check(composition->Commit());
     }
-    void present(const Pose& pose) {
+    void present(const Pose& pose,float angle) {
+        if(model) {
+            model->draw(npr::View(angle));
+            check(swap->Present(1,0));
+            return;
+        }
         dc->BeginDraw();
         dc->Clear(D2D1::ColorF(0u,0.f));
         auto g=canvas->group({},0,scale,scale);
@@ -77,7 +92,8 @@ public:
     }
 };
 inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
-                                         const LUID* lost,const Pose& pose) {
+                                         const LUID* lost,const Pose& pose,
+                                         bool preview,float angle) {
     ComPtr<IDXGIFactory2> factory;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
     ComPtr<IDXGIFactory6> modern;
@@ -120,8 +136,8 @@ inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
             if(fallback) graphics->description+=lost?L" · 设备恢复":L" · 建卡或呈现失败后回退";
             else if(pref!=Preference::System && a.type!=GPU::Unknown && (a.type==GPU::Integrated)!=low)
                 graphics->description+=L" · 未发现首选类型";
-            graphics->open(hwnd,factory.Get(),gpu,r.right,r.bottom);
-            graphics->present(pose);
+            graphics->open(hwnd,factory.Get(),gpu,r.right,r.bottom,preview);
+            graphics->present(pose,angle);
             return graphics;
         } catch(HRESULT hr) {error=hr;fallback=true;}
     }

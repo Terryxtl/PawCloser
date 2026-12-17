@@ -17,7 +17,8 @@ constexpr UINT trayMessage=WM_APP+1;
 enum Command : UINT {
     Call=1,Return,Tap,Pass,Reset,Quit,SavePower,Measure,Report,
     AutoGPU=20,FastGPU,LowGPU,SystemGPU,
-    Small=30,Normal,Large
+    Small=30,Normal,Large,
+    Preview=40,Spin,Front,Quarter,Profile,Back
 };
 class App {
     HWND hwnd=nullptr;
@@ -27,6 +28,8 @@ class App {
     Preference pref=Preference::Auto;
     bool saver=false,typing=true,pass=false,drag=false,pressed=false;
     bool rebuild=true,suspended=false;
+    bool preview=false,spin=true,dirty=true;
+    float angle=0;
     POINT origin{},down{};
     int percent=100;
     UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
@@ -75,7 +78,14 @@ class App {
             AppendMenuW(root,MF_STRING|(checked?MF_CHECKED:0),id,label);
         };
         auto sep=[&]{AppendMenuW(root,MF_SEPARATOR,0,nullptr);};
-        item(Call,L"凑过来"); item(Return,L"回去工作"); item(Tap,L"模拟敲键",typing);
+        item(Preview,L"3D 奶牛猫转台",preview);
+        if(preview) {
+            item(Spin,L"自动旋转",spin);
+            item(Front,L"正面");item(Quarter,L"斜侧面");
+            item(Profile,L"侧面");item(Back,L"背面");
+        } else {
+            item(Call,L"凑过来"); item(Return,L"回去工作"); item(Tap,L"模拟敲键",typing);
+        }
         item(Pass,L"鼠标穿透",pass); item(Reset,L"恢复位置和交互");
         sep();
         item(Small,L"40%",percent==40); item(Normal,L"100%",percent==100);
@@ -96,7 +106,15 @@ class App {
         UINT cmd=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,pos.x,pos.y,0,hwnd,nullptr);
         DestroyMenu(root);
         PostMessageW(hwnd,WM_NULL,0,0);
+        dirty=true;
         switch(cmd){
+        case Preview:
+            preview=!preview; spin=true; angle=0; rebuild=true;
+            motion.retreat(); motion.resume(); break;
+        case Spin: spin=!spin; break;
+        case Front: case Quarter: case Profile: case Back:
+            angle=cmd==Front?0.f:cmd==Quarter?npr::pi/4:cmd==Profile?npr::pi/2:npr::pi;
+            spin=false; break;
         case Call: motion.beckon(pointer()); break;
         case Return: motion.retreat(); break;
         case Tap: typing=!typing; motion.setTyping(typing); break;
@@ -138,7 +156,8 @@ class App {
         case WM_CAPTURECHANGED: pressed=false;return 0;
         case WM_LBUTTONUP:
             if(pressed && !drag) {
-                if(motion.approaching()) motion.retreat();
+                if(preview){spin=!spin;dirty=true;}
+                else if(motion.approaching()) motion.retreat();
                 else motion.beckon(pointer());
             }
             pressed=false;ReleaseCapture();return 0;
@@ -147,6 +166,11 @@ class App {
             if(l==WM_RBUTTONUP) menu();
             if(l==WM_LBUTTONUP) {setPass(false);home();}
             return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT paint{};
+            BeginPaint(hwnd,&paint); EndPaint(hwnd,&paint);
+            dirty=true; return 0;
+        }
         case WM_DISPLAYCHANGE: rebuild=true;return 0;
         case WM_POWERBROADCAST:
             if(w==PBT_APMSUSPEND){metrics.pause();suspended=true;motion.resume();}
@@ -187,27 +211,41 @@ public:
                     if(msg.message==WM_QUIT) return 0;
                     TranslateMessage(&msg);DispatchMessageW(&msg);
                 }
-                if(suspended){WaitMessage();continue;}
+                if(suspended || (preview && !spin && !dirty && !rebuild)){
+                    WaitMessage(); last=next=Clock::now(); continue;
+                }
                 auto now=Clock::now();
                 if(now<next) {
                     auto wait=std::chrono::ceil<std::chrono::milliseconds>(next-now).count();
                     MsgWaitForMultipleObjectsEx(0,nullptr,DWORD(wait),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
                     continue;
                 }
-                motion.aim(pointer());
-                auto pose=motion.advance(std::chrono::duration<double>(now-last).count());
+                double dt=std::chrono::duration<double>(now-last).count();
+                Pose pose{};
+                if(preview) {
+                    if(spin) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
+                } else {
+                    motion.aim(pointer());
+                    pose=motion.advance(dt);
+                }
                 last=now;
+                dirty=false;
+                LUID failed{};
+                bool lost=false;
+                if(!rebuild) {
+                    try { graphics->present(pose,angle); }
+                    catch(HRESULT) { failed=graphics->id; lost=true; rebuild=true; }
+                }
                 if(rebuild){
                     graphics.reset();
-                    graphics=connect(hwnd,pref,saver,nullptr,pose);
-                    rebuild=false;
-                } else {
-                    try { graphics->present(pose); }
+                    try { graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle); }
                     catch(HRESULT) {
-                        LUID failed=graphics->id;
-                        graphics.reset();
-                        graphics=connect(hwnd,pref,saver,&failed,pose);
+                        if(!preview) throw;
+                        preview=false;
+                        graphics=connect(hwnd,pref,saver,nullptr,motion.advance(0),false,0);
+                        MessageBoxW(nullptr,L"3D 转台初始化失败，已返回 2D 工作台。",L"PawCloser",MB_OK);
                     }
+                    rebuild=false;
                 }
                 metrics.record(std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count());
                 next=std::max(next+std::chrono::microseconds(16667),now);
