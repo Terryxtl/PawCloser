@@ -30,11 +30,31 @@ ctest --test-dir build -C Release --output-on-failure
 
 DXGI 枚举排除软件适配器，按偏好排序。可用时查询 D3D12 UMA 属性作为分类依据，查询失败保留未知类别，结合 DXGI 的电源偏好顺序。UMA 不能完美区分所有硬件。D3D11 建卡、预乘透明交换链、DirectComposition 绑定和首次呈现均须成功。失败尝试下一个适配器，运行中丢失时按 LUID 把故障设备排到最后。设备重建保留动作状态。仅在 Windows 测试中显式使用 WARP。
 
+<a id="record"></a>
+
+## 录制动作合集
+
+[无字幕原生录像](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [程序](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17118325159) · [3a02306 测试与构建记录](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949)
+
+Windows 录制工具使用和桌宠相同的 Direct2D 场景及运动求解器，通过 WARP 离屏绘制到 1080 × 918 画布。共 25 秒、60 FPS、1,500 帧。输入时间线在 [tools/reel.hpp](../tools/reel.hpp)。画面只包含桌宠和纯色底，程序不采集桌面、摄像头或声音。拖动使用窗口位移和撤回指令模拟。录制速度不能用于推断实际桌面帧率。
+
+| 时间 | 观察点 |
+| --- | --- |
+| 0–6 秒 | 双爪交替、键帽回弹、暂停、呼吸、摆尾、眨眼和恢复敲键 |
+| 6–12 秒 | 被召唤后收爪、竖耳、歪头、迈步、搭爪和跟随目标 |
+| 12–15.6 秒 | 等待超时自动折返，回到键盘前 |
+| 15.6–21.4 秒 | 走近途中撤回，重新召唤并改向，近景左右追踪 |
+| 21.4–25 秒 | 拖动打断、收爪、窗口复位、恢复工作 |
+
+GitHub Actions 构建物保留 14 天。在有该工作流的分支手动运行 Prototype，或推送带 `[reel]` 标记的提交，可以重新生成 PawCloser-Direct2D。也可在 Windows 构建后执行以下命令。需要 Python 和 FFmpeg，机器没有 FFmpeg 时可为录制工具单独安装 imageio-ffmpeg 0.6.0。桌宠运行不需要这两个依赖。
+
+```powershell
+python tools/record.py build/Release/render_test.exe PawCloser-Direct2D.mp4
+```
+
 ## 自动验证
 
-[7acbbd4 构建](https://github.com/Terryxtl/PawCloser/actions/runs/50052848679) 在 Windows 和 Linux 均通过。[下载本轮 Windows x64 构建物](https://github.com/Terryxtl/PawCloser/actions/runs/50052848679/artifacts/17115723410) 需要仓库访问权限。
-
-- Windows 的 render 测试走 WARP 离屏路径。三档尺寸各读取 11 个动作姿态，检查透明区、实色区与琥珀色面积。另在每档尺寸的正面静态画面分别检查两眼瞳孔、虹膜及 Esc 和对角键的颜色。未验证桌面合成和实体显卡。
+- Windows 的 render 测试走 WARP 离屏路径。三档尺寸各读取 11 个动作姿态，检查透明区、实色区与琥珀色面积。另在每档尺寸的正面静态画面分别检查两眼瞳孔、虹膜、Esc 和对角键颜色，以及鼠标外壳、滚轮与键鼠间隙。未验证桌面合成和实体显卡。
 - 每个完整敲键循环共 8 次落爪，双爪各 4 次。测试按键中心与爪子承重时的位置误差、双爪搭稳后转头时的滑动和折返时的键盘遮挡。
 - Linux 本地运行 replay。对同一组带时间戳的召唤、反向追踪、撤回和再召唤，在 30、60、120、144、165、240 Hz 下分别比较 100 个采样点。相对 240 Hz 的头、躯干、注视、倾角、爪和脚偏差均小于 1e-7。40 秒打断场景中每个物理步至少有一只脚静止，头和前爪单步最大位移分别约为 0.87 和 2.88 画布单位。适配器顺序、软件排除、故障回退、暂停追赶和超时折返测试通过。
 - 复现跨平台测试可执行 `cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure`。通过测试只表示已覆盖的约束成立，仍需观察关节受力、遮挡和桌面动效。

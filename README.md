@@ -8,7 +8,7 @@
 
 **当前进度｜Windows 10 / 11 x64 实时原型**　点击凑凑召唤，移动鼠标引导视线，再点一次折返。敲键为模拟演示。暂未接入摄像头、全局键盘和音频。
 
-[9 秒动作预览](docs/art/beckon.mp4) · [角色评审稿](docs/STUDY.md) · [三档桌面尺寸](docs/art/scales.svg) · [构建、操作与测试记录](docs/PROTOTYPE.md)
+[25 秒 Windows 动作合集](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [重新录制](docs/PROTOTYPE.md#record) · [角色评审稿](docs/STUDY.md) · [三档桌面尺寸](docs/art/scales.svg) · [构建、操作与测试记录](docs/PROTOTYPE.md)
 
 在 [GitHub Actions](https://github.com/Terryxtl/PawCloser/actions/workflows/build.yml) 打开对应分支的成功运行，下载 `PawCloser-Windows-x64` 并解压运行 `PawCloser.exe`。右键猫或托盘图标打开菜单，左键托盘图标可恢复位置。原型未经签名，不会安装服务或注册开机启动。
 

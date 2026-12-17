@@ -1,4 +1,4 @@
-#include "../src/motion.hpp"
+#include "../tools/reel.hpp"
 #include "../src/adapters.hpp"
 #include "../src/metrics.hpp"
 #include <cstdlib>
@@ -123,7 +123,32 @@ void deskContacts() {
     CHECK(length(m.state().head-ledge.head)>4);
     for(int i=0;i<2;i++) CHECK(length(m.state().hands[i]-ledge.hands[i])<.02);
 }
+void reelCoverage() {
+    Reel reel;
+    bool blink=false,rest=false,release=false,movingWindow=false;
+    double last=0;
+    int approaches=0;
+    for(int i=0;i<Reel::frames;i++) {
+        auto pose=reel.next();
+        CHECK(std::isfinite(pose.head.x));
+        if(pose.near>.99 && last<=.99) approaches++;
+        last=pose.near;
+        if(i>160 && i<250) {
+            rest=true;
+            CHECK(pose.contact[0]+pose.contact[1]<.001);
+            if(pose.blink>.92) blink=true;
+        }
+        if(i==704) CHECK(pose.near>.99 && reel.cat.approaching());
+        if(i==837) CHECK(pose.near<.001 && !reel.cat.approaching());
+        if(i==1048) release=!reel.cat.approaching() && pose.near>.3 && pose.near<.85;
+        if(i==1088) CHECK(reel.cat.approaching() && pose.near<.01 && pose.curiosity>.99 && pose.tilt<-.3);
+        if(length(reel.window)>10) movingWindow=true;
+    }
+    CHECK(rest && blink && release && movingWindow && approaches==2);
+    CHECK(length(reel.window)<.01 && last<.001 && !reel.cat.approaching());
+}
 int main(){
+    reelCoverage();
     deskContacts();
     auto base=replay(240);
     for(int hz:{30,60,120,144,165,240}) {

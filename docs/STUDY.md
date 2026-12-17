@@ -1,8 +1,8 @@
 # 凑凑 · 第二次造型评审
 
-[9 秒动作预览](art/beckon.mp4) · [原概念稿](art/tuxedo-concept.webp) · [第一版实装造型](https://github.com/Terryxtl/PawCloser/blob/bc181ca54cc9782d013c663cc6783363d4d17781/docs/art/study.svg)
+[25 秒完整动作合集](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [旧版 9 秒预览](art/beckon.mp4) · [原概念稿](art/tuxedo-concept.webp) · [第一版实装造型](https://github.com/Terryxtl/PawCloser/blob/bc181ca54cc9782d013c663cc6783363d4d17781/docs/art/study.svg)
 
-本轮先看猫在工作时爪尖是否真的压住键帽，再看抬头时视线、耳朵、胸口和尾尖的先后关系。近景看视线左右转移时，两只爪子是否稳稳留在边缘。视频以 60 Hz 回放 9 秒，前 2.5 秒为模拟敲键，随后召唤、转向、靠近并主动折返。
+本轮先看猫在工作时爪尖是否真的压住键帽，再看抬头时视线、耳朵、胸口和尾尖的先后关系。近景看视线左右转移时，两只爪子是否稳稳留在边缘。本轮将鼠标左右键接缝收于滚轮后方，重做了壳体边缘、掌托阴影与薄底座。旧片保留上一版鼠标，最新画面见 25 秒合集与下方分镜。
 
 ![三只猫、四个视角和五个动作节点](art/study.svg)
 
