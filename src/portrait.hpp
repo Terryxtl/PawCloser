@@ -18,9 +18,13 @@ inline void pawTip(Canvas& c,const Palette& p,Point at,double angle,double scale
 inline void body(Canvas& c,Coat coat,const Pose& s) {
     auto p=palette(coat);
     auto g=c.group(s.chest,0,1+.48*s.near,1+s.breath*.021);
+    // Follow the longer hind leg through weight transfer without moving
+    // the planted foot or stretching the shoulders.
+    double reach=std::clamp(std::max(s.feet[0].y,s.feet[1].y)-s.chest.y-76.,0.,42.);
+    double belly=74+.68*reach;
     Points pear={{-96,40},{-98,1},{-69,-11},{-53,-58},{-39,-85},{35,-86},{53,-60},
-                 {66,-22},{95,2},{96,39},{97,72},{75,74},{0,74},
-                 {-75,74},{-96,73},{-96,40}};
+                 {66,-22},{95,2},{96,39},{97,72},{75,belly},{0,belly},
+                 {-75,belly},{-96,73},{-96,40}};
     c.shape(pear,light({-54,-7},{124,101},p.fur.top,p.fur.bottom),p.edge,.52);
     c.path(pear,paper());
 }
@@ -98,9 +102,16 @@ inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     if(!back) tail(c,p,s);
     for(int i=0;i<2;i++) {
         double side=2.*i-1;
-        Point hip=s.chest+Point{side*64,29};
-        Point ankle=s.feet[i]-Point{0,7};
-        c.line(hip,ankle,36,p.fur);
+        Point hip=s.chest+Point{side*62,28};
+        Point foot=s.feet[i]-hip;
+        foot.x*=side;
+        auto leg=c.group(hip,0,side,1);
+        Points haunch={{-26,-3},{-8,-18},{17,-10},{23,6},
+            {34,29},foot+Point{16,-22},foot+Point{15,-2},
+            foot+Point{9,7},foot+Point{-9,7},foot+Point{-15,-1},
+            foot+Point{-20,-23},{-31,39},{-26,-3}};
+        c.path(haunch,light({8,10},{55,78},p.fur.top,p.fur.bottom));
+        c.path(haunch,paper());
     }
     body(c,coat,s);
     for(int i=0;i<2;i++) {
