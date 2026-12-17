@@ -2,6 +2,10 @@
 
 一只会放下键盘，跑到屏幕前看你的小猫。
 
+![奶牛猫的三种姿态，从敲键盘、歪头注意到主人，到双爪扒住屏幕边缘](docs/art/tuxedo-concept.webp)
+
+*奶牛猫概念稿，供造型和动作设计参考。运行时根据输入实时计算每个姿态。*
+
 **当前进度｜规划阶段**　首发目标为 Windows 10 / 11 x64。仓库目前包含设计和验收计划，尚无可运行版本。
 
 [完整开发与验收计划](docs/PLAN.md) · [美术方向](docs/PLAN.md#art) · [手势交互](docs/PLAN.md#gestures) · [性能预算](docs/PLAN.md#performance) · [交付顺序](docs/PLAN.md#roadmap)
