@@ -1,0 +1,3 @@
+# PawCloser agent instructions
+
+For every code exploration, implementation, bug fix, review or handoff, read and follow `.agents/skills/progressive-project-learning/SKILL.md` before substantive work, even if automatic skill discovery is unavailable. Consult `docs/knowledge/index.md` and only relevant entries. Follow existing project plans and applicable repository instructions; verify knowledge against current source. Before completing a task, consolidate verified reusable discoveries when writes are authorized, or explain why no update is needed. Report tests actually run and knowledge files changed. For read-only tasks, do not write without authorization.
