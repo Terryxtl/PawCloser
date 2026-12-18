@@ -14,6 +14,7 @@ static void compare(const Posture& a,const Posture& b) {
     for(size_t i=0;i<a.tail.size();i++)
         for(auto k:{&TailJoint::unfold,&TailJoint::lift,&TailJoint::sweep,&TailJoint::curl})
             check(std::abs(a.tail[i].*k-b.tail[i].*k)<.0001f,"tail timing");
+    check(std::abs(a.phase-b.phase)<.0001f,"stride timing");
     check(std::abs(a.distance-b.distance)<.0001,"travel timing");
     for(int i=0;i<4;i++){
         Vec d=a.paw[i]-b.paw[i];
@@ -116,7 +117,148 @@ static void transitions(const Mesh& mesh) {
         }
     }
 }
+constexpr double tick=1./240;
+static void reachSegment(Animator& sim,Segment kind,Action destination) {
+    for(int i=0;i<600;i++) {
+        sim.advance(tick);
+        if(sim.currentSegment()==kind && sim.playing()==destination && !sim.completed()) return;
+    }
+    throw std::runtime_error("segment never started");
+}
+static void contact(const Posture& a,const Posture& b,bool all) {
+    int support=0;
+    for(int i=0;i<4;i++) {
+        float floor=i<2?12.f:11.f;
+        Vec d=b.paw[i]-a.paw[i];
+        check(dot(d,d)<16,"foot jumped between physics ticks");
+        if(b.paw[i].y!=floor) continue;
+        ++support;
+        if(a.paw[i].y==floor)
+            check(std::abs(d.z+b.distance-a.distance)<.001 && d.x==0,"support foot slid");
+    }
+    check(support>=(all?4:2),"missing ground contact");
+}
+// Start just after the first tick. Compare every sample through completion
+// against a copy that never receives the interruption.
+static int interrupt(Animator start,Action next,Segment successor) {
+    auto kind=start.currentSegment();
+    auto original=start.playing();
+    Animator uninterrupted=start;
+    int remaining=0,worst=0;
+    while(!uninterrupted.completed() && remaining<320) {
+        uninterrupted.advance(tick);
+        ++remaining;
+    }
+    check(uninterrupted.completed() && remaining>1,"no natural completion");
+    if(kind==Segment::Transition) check(remaining>=299 && remaining<=311,"weight shift duration");
+    if(kind==Segment::Brake) check(remaining==47,"braking duration");
+    for(int when:{0,remaining/2,remaining-1}) {
+        Animator sim=start;
+        for(int i=0;i<when;i++) sim.advance(tick);
+        Animator control=sim;
+        auto last=sim.advance(0);
+        sim.select(next);
+        check(sim.target()==next && !sim.cycling(),"pending choice not acknowledged");
+        compare(last,sim.advance(0));
+        for(int i=when;i<remaining;i++) {
+            auto p=sim.advance(tick);
+            compare(p,control.advance(tick));
+            contact(last,p,kind==Segment::Brake);
+            check(sim.playing()==original && sim.currentSegment()==kind,"segment preempted");
+            check(sim.completed()==(i+1==remaining),"completion out of order");
+            last=p;
+        }
+        auto end=sim.advance(tick); // Render interpolation trails physics by one tick.
+        contact(last,end,true);
+        check(!sim.completed() && sim.currentSegment()==successor,"wrong successor");
+        if(kind==Segment::Transition) {
+            float height=original==Action::Stand?1.f:original==Action::Crawl?.48f:0.f;
+            check(std::abs(end.hip-height)<.001f && std::abs(end.shoulder-height)<.001f &&
+                  std::abs(end.head-(original==Action::Sit?0.f:1.f))<.005f,"incomplete pose");
+        }
+        int waited=remaining-when+1;
+        if(successor==Segment::Brake) {
+            check(sim.playing()==Action::Crawl,"changed pose before braking");
+            while(!sim.completed() && waited<340) {
+                auto p=sim.advance(tick);
+                contact(end,p,true);
+                check(p.drive<=end.drive && sim.currentSegment()==Segment::Brake,"stop cut short");
+                end=p;
+                ++waited;
+            }
+            check(sim.completed() && sim.advance(tick).drive==0,"did not stop");
+            ++waited;
+        }
+        check(sim.playing()==next && waited<=320,"request lost or delayed");
+        worst=std::max(worst,waited);
+    }
+    return worst;
+}
+static void scheduling() {
+    constexpr Action choices[]={Action::Sit,Action::Lie,Action::Crawl,Action::Stand};
+    int worst=0;
+    for(auto from:choices) for(auto to:choices) {
+        if(from==to) continue;
+        Animator sim;
+        sim.select(from);
+        for(int i=0;i<720;i++) sim.advance(tick);
+        sim.select(to);
+        reachSegment(sim,Segment::Transition,to);
+        worst=std::max(worst,interrupt(sim,from,Segment::Transition));
+    }
+    Animator demo;
+    reachSegment(demo,Segment::Transition,Action::Lie);
+    worst=std::max(worst,interrupt(demo,Action::Stand,Segment::Transition));
+    // The menu can change its mind even on the completion tick.
+    for(int i=0;i<320 && !demo.completed();i++) demo.advance(tick);
+    check(demo.completed(),"demo descent never completed");
+    demo.select(Action::Stand);
+    demo.select(Action::Lie);
+    demo.advance(tick);
+    check(demo.currentSegment()==Segment::Hold && demo.playing()==Action::Lie,
+          "reselecting the destination should not replay the transition");
+
+    Animator walk;
+    walk.select(Action::Crawl);
+    reachSegment(walk,Segment::Stride,Action::Crawl);
+    worst=std::max(worst,interrupt(walk,Action::Stand,Segment::Brake));
+    for(int i=0;i<300 && !walk.completed();i++) walk.advance(tick);
+    check(walk.completed(),"first stride never finished");
+    walk.advance(tick);
+    worst=std::max(worst,interrupt(walk,Action::Lie,Segment::Brake));
+    walk.select(Action::Sit);
+    reachSegment(walk,Segment::Brake,Action::Crawl);
+    worst=std::max(worst,interrupt(walk,Action::Crawl,Segment::Stride));
+    worst=std::max(worst,interrupt(walk,Action::Lie,Segment::Transition));
+    std::printf("Worst sampled request to new posture start: %d ticks (%.1f ms)\n",worst,worst*1000*tick);
+
+    for(int hz:{30,60,120,144,165,240}) {
+        Animator sim,ref;
+        for(auto* a:{&sim,&ref}) a->select(Action::Lie);
+        for(int second=0;second<8;second++) {
+            for(auto* a:{&sim,&ref}) {
+                if(second==1) {
+                    a->select(Action::Stand);
+                    a->cycle();
+                    a->select(Action::Crawl);
+                    check(a->playing()==Action::Lie && a->target()==Action::Crawl,"lost latest intent");
+                }
+                if(second==3) a->cycle();
+                if(second==4) check(a->playing()==Action::Sit,"demo skipped return to sit");
+                if(second==5) check(a->playing()==Action::Sit,"demo clock started too early");
+                if(second==7) check(a->playing()==Action::Lie,"demo failed to restart");
+            }
+            for(int i=0;i<hz;i++) sim.advance(1./hz);
+            for(int i=0;i<240;i++) ref.advance(tick);
+            compare(sim.advance(0),ref.advance(0));
+            check(sim.currentSegment()==ref.currentSegment() && sim.playing()==ref.playing(),
+                  "refresh-dependent scheduling");
+            if(second==1) check(sim.playing()==Action::Crawl,"superseded choice executed");
+        }
+    }
+}
 int main(){
+    scheduling();
     Mesh mesh=Sculpt{}.build();
     check(mesh.vertices.size()==mesh.bindings.size(),"missing binding");
     check(mesh.indices.size()/3<=15000,"triangle budget");
@@ -158,7 +300,7 @@ int main(){
         }
     }
     transitions(mesh);
-    // Interrupt a swing, reverse during the stop and interrupt the rise.
+    // Inspect deformed geometry under a burst of changing requests.
     Animator sim;
     for(auto action:{Action::Crawl,Action::Lie,Action::Crawl,Action::Stand,Action::Sit,Action::Lie}){
         auto before=sim.advance(0);

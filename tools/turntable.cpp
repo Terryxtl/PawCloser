@@ -116,11 +116,12 @@ int main(int argc,char** argv) {
         }
         return 0;
     }
-    bool actions=argc>1 && std::string(argv[1])=="--actions";
+    bool interrupts=argc>1 && std::string(argv[1])=="--interrupts";
+    bool actions=interrupts || (argc>1 && std::string(argv[1])=="--actions");
     Animator animator;
     // Prime the trailing joints so the exported loop also crosses its seam
     // with the previous cycle's velocity. The desktop keeps running normally.
-    if(actions) for(int i=0;i<720;i++) animator.advance(1./60);
+    if(actions && !interrupts) for(int i=0;i<720;i++) animator.advance(1./60);
     bool reel=actions || (argc>1 && std::string(argv[1])=="--reel");
     int scale=argc>2?std::atoi(argv[2]):100;
     int bg=argc>3?std::atoi(argv[3]):0;
@@ -133,7 +134,28 @@ int main(int argc,char** argv) {
         if(actions) angle=(argc>4?float(std::atof(argv[4])):60.f)*pi/180;
         if(!std::isfinite(angle)) return 2;
         frame.background(bg);
-        frame.render(mesh,View(angle),0,w*aa,actions?animator.advance(1./60):Posture{});
+        if(interrupts) {
+            // Request a rise mid-descent, replace two pending poses, then
+            // ask to sit during a stride. Keep frame numbers zero-based.
+            switch(i) {
+            case 0: animator.select(Action::Sit); break;
+            case 30: animator.select(Action::Lie); break;
+            case 55: animator.select(Action::Stand); break;
+            case 130: animator.select(Action::Sit); break;
+            case 146: animator.select(Action::Lie); break;
+            case 157: animator.select(Action::Crawl); break;
+            case 355: animator.select(Action::Sit); break;
+            case 510: animator.cycle(); break;
+            }
+        }
+        auto pose=actions?animator.advance(1./60):Posture{};
+        if(interrupts) {
+            const char* names[]={"sit","lie","crawl","stand"};
+            const char* phases[]={"hold","transition","stride","brake"};
+            std::fprintf(stderr,"%d,%s,%s,%s\n",i,names[int(animator.target())],
+                         names[int(animator.playing())],phases[int(animator.currentSegment())]);
+        }
+        frame.render(mesh,View(angle),0,w*aa,pose);
         if(!frame.write(aa)) return 1;
     }
     return 0;

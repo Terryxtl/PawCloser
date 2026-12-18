@@ -4,6 +4,7 @@
 
 namespace paw::npr {
 enum class Action { Sit, Lie, Crawl, Stand };
+enum class Segment { Hold, Transition, Stride, Brake };
 inline float ease(float x) {
     x=std::clamp(x,0.f,1.f);
     return x*x*(3-2*x);
@@ -24,8 +25,9 @@ struct Posture {
 };
 
 class Animator {
-    static constexpr double step=1./240;
-    // Critical damping preserves velocity when an intent is interrupted.
+    static constexpr int hz=240;
+    static constexpr double step=1./hz;
+    // Critical damping carries the actual velocity across segment boundaries.
     struct Channel {
         float value=0,speed=0;
         float follow(float target,float rate) {
@@ -64,15 +66,22 @@ class Animator {
     Channel reach,hip,chest,head,shoulder,drive,lean,nod,balance;
     struct TailSpring {Channel unfold,lift,sweep,curl;};
     std::array<TailSpring,6> springs{};
-    Action playing=Action::Sit;
     float elapsed=2,startReach=0,startHip=0,startShoulder=0;
     Foot feet[4];
     Posture previous,current;
-    double carry=0,clock=0,life=0;
-    Action goal=Action::Sit;
-    bool automatic=true,walking=false;
-    // Hind paw leads the forepaw on the same side by 18% of a stride.
-    static constexpr float onset[]={.21f,.71f,.03f,.53f};
+    double carry=0,life=0;
+    // Only dispatch() may change the full-body goal. The menu can replace
+    // the pending choice any number of times, even between physics ticks.
+    Action requested=Action::Sit,goal=Action::Sit;
+    Segment segment=Segment::Hold;
+    bool finished=false,automatic=true,restarting=false;
+    // Breathing, blinks and tail accents keep their original mode until dispatch.
+    bool demo=true;
+    int clock=0,ticks=0;
+    static constexpr int transitionTicks=300,brakeTicks=48;
+    // A one-second stride starts with a hind paw and ends with four
+    // contacts. Even the last swing (.67 + .32) lands before the wrap.
+    static constexpr float onset[]={.17f,.67f,.03f,.53f};
     static Vec landing(int i,Action action) {
         float side=i%2?1.f:-1.f;
         if(action==Action::Sit) return Posture{}.paw[i];
@@ -91,24 +100,49 @@ class Animator {
         }
         return true;
     }
-    // Timings describe intent. The damped channels retain their velocity
-    // across a reversal, including one part-way through a weight shift.
+    float targetHeight() const {
+        return goal==Action::Stand?1.f:goal==Action::Crawl?.48f:0.f;
+    }
+    bool arrived() const {
+        float height=targetHeight();
+        float extension=goal==Action::Sit?0.f:1.f;
+        return std::abs(current.hip-height)<.001f && std::abs(current.shoulder-height)<.001f &&
+               std::abs(current.head-extension)<.005f && std::abs(current.lean)<.05f &&
+               std::abs(current.nod)<.001f && planted();
+    }
+    bool grounded() const {
+        for(const auto& foot:feet) if(foot.duration>0) return false;
+        return true;
+    }
+    void dispatch() {
+        // A completed segment is observable for one physics tick. Resolve
+        // its successor only now, using the newest request at this boundary.
+        if(segment!=Segment::Hold && !finished) return;
+        finished=false;
+        ticks=0;
+        demo=automatic;
+        if(segment==Segment::Stride && requested!=Action::Crawl) {
+            segment=Segment::Brake;
+        } else if(requested!=goal) {
+            segment=Segment::Transition;
+            goal=requested;
+            elapsed=0;
+            startReach=current.reach;
+            startHip=current.hip;
+            startShoulder=current.shoulder;
+        } else {
+            segment=goal==Action::Crawl?Segment::Stride:Segment::Hold;
+        }
+    }
     void shiftWeight() {
         auto& p=current;
-        if(goal!=playing) {
-            playing=goal;
-            elapsed=0;
-            startReach=p.reach;
-            startHip=p.hip;
-            startShoulder=p.shoulder;
-        }
         elapsed=std::min(2.f,elapsed+float(step));
         auto ramp=[&](float start,float duration){return ease((elapsed-start)/duration);};
         auto pulse=[&](float start,float peak,float end) {
             return ramp(start,peak-start)*(1-ramp(peak,end-peak));
         };
-        bool sit=goal==Action::Sit,lie=goal==Action::Lie,crawl=goal==Action::Crawl;
-        float height=sit||lie?0.f:crawl?.48f:1.f;
+        bool sit=goal==Action::Sit,lie=goal==Action::Lie;
+        float height=targetHeight();
         float extension=sit?0.f:1.f;
         float fold=sit?ramp(.09f,.58f):ramp(.10f,.52f);
         p.reach=reach.follow(startReach+(extension-startReach)*fold,19);
@@ -141,7 +175,7 @@ class Animator {
     }
     void swingTail(float time) {
         auto& p=current;
-        bool awake=automatic || goal==Action::Crawl;
+        bool awake=demo || goal==Action::Crawl;
         float phase=2*pi*p.phase;
         float sway=awake?.19f*std::sin(2*pi*time/3)+.08f*std::sin(2*pi*time/2):0;
         float curl=awake?.15f*std::sin(2*pi*time/2):0;
@@ -169,25 +203,31 @@ class Animator {
     }
     void tick() {
         previous=current;
-        if(automatic) {
-            clock+=step;
-            if(clock>=12) clock-=12;
-            goal=clock<1.1?Action::Sit:clock<4?Action::Lie:clock<8?Action::Crawl:
-                 clock<10?Action::Stand:Action::Sit;
+        // Restart the demo clock only after returning to a seated hold.
+        // Manual selection disables the producer, so old cues cannot win.
+        if(automatic && !restarting) {
+            clock=(clock+1)%(12*hz);
+            requested=clock<11*hz/10?Action::Sit:clock<4*hz?Action::Lie:
+                      clock<8*hz?Action::Crawl:clock<10*hz?Action::Stand:Action::Sit;
         }
+        dispatch();
+        if(segment==Segment::Hold) restarting=false;
+        else ++ticks;
         auto& p=current;
         bool sit=goal==Action::Sit,crawl=goal==Action::Crawl;
         shiftWeight();
-        // After a reversal, settle the current swing before starting the
-        // next cycle. Resuming mid-phase can skip a contact entirely.
-        if(!crawl) walking=false;
-        else if(p.drive==0 && p.reach>.9f && p.hip>.39f && planted()) walking=true;
-        p.drive=drive.follow(walking?1.f:0.f,16);
+        if(segment==Segment::Stride) p.drive=drive.follow(1,16);
+        if(segment==Segment::Brake) {
+            // No new swings. All four feet stay fixed in world space while
+            // the pelvis coasts to rest. A new crawl also waits for the stop.
+            p.drive=1-ease(float(ticks)/brakeTicks);
+            if(ticks==brakeTicks) drive={};
+        }
         if(p.drive==0) p.phase=0;
         // Let held poses settle completely so the host can sleep.
         life=std::fmod(life+step,12.);
         float t=float(life);
-        if(automatic || crawl) {
+        if(demo || crawl) {
             float breathing=std::sin(t*2*pi/3);
             p.breath+=std::clamp(breathing-p.breath,-.012f,.012f);
             auto close=[&](float start,float hold){
@@ -203,9 +243,11 @@ class Animator {
         }
         swingTail(t);
         // One cycle advances 78 units. The camera tracks the pelvis in Z.
-        float delta=p.drive*float(step)/1.12f;
+        float delta=p.drive*float(step);
+        float oldPhase=p.phase;
         p.phase+=delta;
-        if(p.phase>=1) p.phase-=1;
+        bool wrapped=p.phase>=1;
+        if(wrapped) p.phase-=1;
         float travel=78*delta;
         p.distance+=travel;
         // Lead with opposite corners while changing stance.
@@ -219,17 +261,14 @@ class Animator {
                 continue;
             }
             Vec goalPaw=landing(i,goal);
-            if(walking || p.drive>.08f) {
-                // Finish the swing in 34% of a cycle. The foot stays fixed
-                // in world space for the remaining 66%.
-                float age=p.phase-onset[i];
-                if(age<0) age+=1;
-                if(walking && age<delta && feet[i^1].duration==0) {
+            if(segment==Segment::Stride) {
+                // The support paw stays fixed in world space.
+                if(oldPhase<onset[i] && p.phase>=onset[i] && feet[i^1].duration==0) {
                     goalPaw.z+=78*(1-onset[i]);
-                    f.move(pos,goalPaw,.38f);
+                    f.move(pos,goalPaw,.32f);
                 }
-            } else {
-                // Replant one foot per pair at a time, even during reversals.
+            } else if(segment==Segment::Transition) {
+                // Replant one foot per pair at a time.
                 float delay=i<2?(sit?.22f:.07f):(sit?.04f:(crawl?.14f:.18f));
                 if(feet[i^1].duration>0 || elapsed<delay) continue;
                 auto d=pos-goalPaw;
@@ -237,14 +276,33 @@ class Animator {
                 if(dot(d,d)>.000001f) f.move(pos,goalPaw,duration);
             }
         }
+        // The last weight-shift cue ends at 1.10 s. Allow at least 150 ms of
+        // follow-through and require all four actual destination contacts.
+        switch(segment) {
+        case Segment::Hold: break;
+        case Segment::Transition: finished=ticks>=transitionTicks && arrived(); break;
+        case Segment::Stride: finished=wrapped && grounded(); break;
+        case Segment::Brake: finished=ticks==brakeTicks && grounded(); break;
+        }
     }
 public:
-    Action target() const {return goal;}
+    Action target() const {return requested;}
+    Action playing() const {return goal;}
+    Segment currentSegment() const {return segment;}
+    bool completed() const {return finished;}
     bool cycling() const {return automatic;}
-    void select(Action a) {automatic=false;goal=a;}
-    void cycle() {automatic=true;clock=0;}
+    void select(Action a) {
+        automatic=restarting=false;
+        requested=a;
+    }
+    void cycle() {
+        automatic=restarting=true;
+        requested=Action::Sit;
+        clock=0;
+    }
     bool active() const {
-        if(automatic || goal==Action::Crawl || previous.breath!=0 || previous.blink!=0) return true;
+        if(automatic || requested!=goal || segment!=Segment::Hold) return true;
+        if(previous.breath!=0 || previous.blink!=0) return true;
         float ext=goal==Action::Sit?0.f:1.f;
         if(previous.reach!=ext || previous.chest!=ext || previous.head!=ext ||
            previous.drive!=0 || previous.hip!=(goal==Action::Stand?1.f:0.f) ||
