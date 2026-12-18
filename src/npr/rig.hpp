@@ -293,10 +293,10 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out,Skeleton& r
     PosedLimb limbs[]={{pose,0,rig},{pose,1,rig},{pose,2,rig},{pose,3,rig}};
     TailBend tail(pose,rig);
     Ears ears(pose);
-    float c=std::cos(pose.yaw),s=std::sin(pose.yaw);
+    float yawCos=std::cos(pose.yaw),yawSin=std::sin(pose.yaw);
     auto face=[&](Vec p) {
         Vec q=neck({.76f*p.x,.75f*(p.y-201),.68f*(p.z-21)});
-        return skull+Vec{c*q.x+s*q.z,q.y,c*q.z-s*q.x};
+        return skull+Vec{yawCos*q.x+yawSin*q.z,q.y,yawCos*q.z-yawSin*q.x};
     };
     rig.joint[bones::head]=skull;
     for(int i=0;i<2;i++){

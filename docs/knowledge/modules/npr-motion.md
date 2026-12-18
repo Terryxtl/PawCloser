@@ -33,8 +33,8 @@ Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after 
 
 ## Workbench contacts
 
-- Status: verified on Linux with GCC 14.2, C++17, Release. Windows integration inspected separately.
-- Last verified revision: d01f2f2d9435b9ed6cbe97bf31a6972b347d8d7f + working-tree changes
+- Status: verified on Linux and Windows Release, including WARP. Desktop presentation unverified.
+- Last verified revision: [9f4f11f15808aa5eedde330272ed89c8b1bb62e8](https://github.com/Terryxtl/PawCloser/actions/runs/50234371852)
 - Evidence: `src/npr/workbench.hpp` · Bench, Route::sample, Workbench::tick, `src/npr/stage.hpp` · Stage::compose, `tests/workbench.cpp` · path, replay, interrupts
 
 The desktop workbench has its own 240 Hz controller. The turntable's Animator still owns the four posture modes. The workbench takes head and eye cues from Motion, starts strikes from Phrase and finishes active keys before leaving. Walk requests change direction at full-stride boundaries. Sample the exact boundary when testing completion, as a screen frame can span it.
