@@ -6,11 +6,21 @@
 
 *奶牛猫概念稿，供造型和动作设计参考。运行时根据输入实时计算每个姿态。*
 
-**当前进度｜规划阶段**　首发目标为 Windows 10 / 11 x64。仓库目前包含设计和验收计划，尚无可运行版本。
+**当前进度｜Windows 10 / 11 x64 实时原型**　点击凑凑召唤，移动鼠标引导视线，再点一次折返。敲键为模拟演示。暂未接入摄像头、全局键盘和音频。
+
+**三维动作预览**　右键猫或托盘图标，勾选「3D 奶牛猫转台」。默认循环演示坐下、伸爪趴下、低身爬行、站起和重新落座。左键暂停或继续，右键可随时改选动作和视角。爬行时镜头跟随身体，窗口位置保持不变。取消勾选回到 2D 互动工作台。
+
+[三维转台与测试说明](docs/NPR.md) · [初版三档尺寸与壁纸](docs/art/npr-scales.webp)
+
+本轮重新调整了头身比例、肩颈和腰腹曲线。查看新版体态请运行最新构建，旧版坐姿四视图保留在[造型记录](docs/NPR.md)中。
+
+[25 秒 Windows 动作合集](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [重新录制](docs/PROTOTYPE.md#record) · [角色评审稿](docs/STUDY.md) · [三档桌面尺寸](docs/art/scales.svg) · [构建、操作与测试记录](docs/PROTOTYPE.md)
+
+在 [GitHub Actions](https://github.com/Terryxtl/PawCloser/actions/workflows/build.yml) 打开对应分支的成功运行，下载 `PawCloser-Windows-x64` 并解压运行 `PawCloser.exe`。右键猫或托盘图标打开菜单，左键托盘图标可恢复位置。原型未经签名，不会安装服务或注册开机启动。
 
 [完整开发与验收计划](docs/PLAN.md) · [美术方向](docs/PLAN.md#art) · [手势交互](docs/PLAN.md#gestures) · [性能预算](docs/PLAN.md#performance) · [交付顺序](docs/PLAN.md#roadmap)
 
-## 一次招手
+## 目标体验 · 一次招手
 
 你正在打字，猫跟着敲键盘。你向它勾勾食指，它先看过来，耳朵竖起，悬着的那只爪子慢慢收回。它绕过键盘跑到屏幕前，两只白爪搭在边缘。你把手指移向左边，它的视线先跟上，脑袋再转过去。你放下手，它等一会儿，自己回去上班。
 
