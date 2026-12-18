@@ -165,27 +165,45 @@ static void cadence() {
     Workbench cat;
     cat.beckon({0,0});
     Scene prev;
-    int beats=0,last=0;
+    // One 160-tick stride. Check actual ground crossings after the
+    // route clock and easing, including the overlap on each side.
     constexpr int order[]={2,0,3,1};
+    int lifts=0,lands=0,lastLift=0,off[4]{};
+    Vec print[4]{};
+    float travel=0;
     for(int tick=1;tick<=7*240;tick++) {
         Scene s=cat.advance(1./240);
         if(s.depart==1 && s.close==0 && prev.depart==1) {
-            int planted=0;
+            bool planted[4]{};
             for(int i=0;i<4;i++) {
                 float lift=clearance(s.pose,i);
-                if(lift==0) ++planted;
+                planted[i]=lift==0;
                 check(lift<=12.001f,"excessive paw lift");
-                if(lift<=1 || clearance(prev.pose,i)>1) continue;
-                check(i==order[beats%4],"unexpected footfall order");
-                if(beats) check(tick-last>=30 && tick-last<=42,"uneven footfalls");
-                ++beats;
-                last=tick;
+                bool down=clearance(prev.pose,i)==0;
+                if(down && !planted[i]) {
+                    check(i==order[lifts%4],"unexpected lift order");
+                    int interval=i<2?35:45;
+                    if(lifts) check(std::abs(tick-lastLift-interval)<=1,"uneven footfalls");
+                    if(i<2) check(clearance(prev.pose,i+2)>0,"hind landed before fore lift");
+                    print[i]=prev.root.world(prev.pose.paw[i]);
+                    off[i]=lastLift=tick;
+                    ++lifts;
+                } else if(!down && planted[i]) {
+                    check(i==order[lands%4],"unexpected landing order");
+                    int duration=i<2?43:49;
+                    check(std::abs(tick-off[i]-duration)<=1,"incorrect swing duration");
+                    travel+=distance(print[i],s.root.world(s.pose.paw[i]));
+                    ++lands;
+                }
             }
-            check(planted>=2,"lost support");
+            check((planted[0] || planted[1]) && (planted[2] || planted[3]),"lost support");
         }
         prev=s;
     }
-    check(beats==4*Route::count && prev.close==1,"incomplete walk");
+    check(lifts==4*Route::count && lands==lifts && prev.close==1,"incomplete walk");
+    // Mean distance between successive prints of the same paw, including turns.
+    std::printf("%d landings, mean stride %.2f\n",lands,travel/lands);
+    check(travel/lands>79 && travel/lands<82,"unexpected stride length");
 }
 
 static void finishStride() {

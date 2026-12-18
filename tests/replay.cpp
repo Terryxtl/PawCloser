@@ -153,7 +153,8 @@ void fourPawWalk() {
     m.beckon({.8,-.4});
     for(bool returning:{false,true}) {
         if(returning) m.retreat();
-        int samples=0,turns=0,lifts=0,lastLift=0;
+        int samples=0,turns=0,lifts=0,lands=0,lastLift=0;
+        double start[2][2]{},travel=0;
         bool frontSwing[2]={},rearSwing[2]={};
         for(int tick=0;tick<1100;tick++) {
             auto prev=m.state();
@@ -179,11 +180,23 @@ void fourPawWalk() {
                     CHECK(front>=15 && front<=23 && rear>=16 && rear<=25);
                     CHECK(std::abs(front-rear)<=7);
                 }
-                // Count unloads on the ground only. A same-side pair
-                // lifting together reads as a hop even if support is valid.
+            }
+            // Exclude the last contact of a pivot or stand and the reach for the ledge.
+            if(straight && s.walking==1 && prev.walking==1 && s.away==prev.away) {
                 for(int i=0;i<2;i++) for(bool fore:{false,true}) {
                     double before=fore?prev.foreLoad[i]:prev.hindLoad[i];
                     double now=fore?s.foreLoad[i]:s.hindLoad[i];
+                    if(before==1 && now<1) {
+                        start[i][fore]=fore?prev.hands[i].y:prev.feet[i].y;
+                        if(fore) CHECK(s.hindLoad[i]<1);
+                    }
+                    if(before<1 && now==1) {
+                        CHECK(i==((lands/2+int(returning))%2));
+                        CHECK(fore==(lands%2==1));
+                        double y=fore?s.hands[i].y:s.feet[i].y;
+                        travel+=(returning?-1:1)*(y-start[i][fore]);
+                        ++lands;
+                    }
                     if(before<.5 || now>=.5) continue;
                     CHECK(i==((lifts/2+int(returning))%2));
                     CHECK(fore==(lifts%2==1));
@@ -215,6 +228,8 @@ void fourPawWalk() {
             }
             CHECK(frontSupport && rearSupport);
         }
+        // Total advance of six swings in canvas units, excluding vertical lift.
+        CHECK(lands==6 && std::abs(travel-(returning?202:158))<1);
         CHECK(lifts==6 && samples>300 && (returning ? turns>300 : turns==0));
         for(int i=0;i<2;i++) CHECK(frontSwing[i] && rearSwing[i]);
     }

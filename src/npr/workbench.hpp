@@ -58,7 +58,10 @@ class Route {
     // Cubic tangents keep the body moving across knots. Ease to rest
     // only at the desk and rim, including on a backwards traversal.
     static Placement track(float stride) {
-        float s=std::clamp(stride/count,0.f,1.f)*segments;
+        // Keep the tight turns by the keys. Cover one extra stride of
+        // path in the two slower stretches, leaving the long diagonal alone.
+        float distance=stride+.4f*ease(stride-3)+.6f*ease(stride-6);
+        float s=std::clamp(distance/(count+1),0.f,1.f)*segments;
         int k=std::min(int(s),segments-1);
         float t=s-k,u=ease(t);
         auto a=mark(k),b=mark(k+1),prev=mark(k-1),next=mark(k+2);
@@ -71,10 +74,10 @@ class Route {
         // Half-width at each landing. Open the outside track on a turn,
         // then narrow both tracks under the body on the straight.
         constexpr float widthAt[][count+1]={
-            {18,23,9,18,19,28,23,23,16},
-            {12,30,25,7,26,11,11,13,17},
-            {17,18,22,29,12,17,11,14,21},
-            {18,5,8,26,17,24,26,24,17}
+            {18,23,9,18,15,23,21,12},
+            {12,30,25,7,15,14,17,17},
+            {17,19,22,29,17,17,14,28},
+            {18,5,8,26,20,22,23,17}
         };
         // Shorten the stance at the two tight bends beside the keys.
         // The inner paw can then pass the outer one without a wide sidestep.
@@ -86,7 +89,7 @@ class Route {
         return {i%2?width:-width,i<2?12.f:11.f,depth};
     }
 public:
-    static constexpr int count=8;
+    static constexpr int count=7;
     // One stride to stand and one to place both paws on the rim.
     static constexpr int end=count+2;
     static float weightShift(float s) {
@@ -125,10 +128,10 @@ public:
                 // Hind left, fore left, hind right, fore right. Aim
                 // at the middle of the next support interval so a
                 // planted paw can stay fixed through a change of heading.
-                constexpr float onset[]={.22f,.72f,0,.50f};
-                constexpr float swingTime=.28f;
+                auto timing=i<2?foreStep:hindStep;
                 int cycle=std::min(int(s),count-1);
-                float start=cycle+onset[i];
+                float start=cycle+.5f*(i%2+float(timing.lift));
+                float swingTime=.5f*float(timing.land-timing.lift);
                 float step=ease((s-start)/swingTime);
                 float swing=4*step*(1-step);
                 float mid=start+swingTime*.5f;
@@ -153,8 +156,8 @@ class Workbench {
     bool typing=true;
     int routeTick=0,direction=0;
     float mousePhase=0;
-    // 0.6 seconds from one paw contact to the next contact of that paw.
-    static constexpr int stride=144,stand=126,reach=90;
+    // 2/3 second from one paw contact to the next contact of that paw.
+    static constexpr int stride=160,stand=126,reach=90;
     static constexpr int finish=stand+stride*Route::count+reach;
     float progress() const {
         if(routeTick<stand) return float(routeTick)/stand;
