@@ -6,7 +6,7 @@ namespace paw::npr {
 // metatarsus form one virtual edge at a prescribed relative angle.
 // Splitting that edge restores the stifle and the backwards pointing hock.
 struct Lengths {float upper,lower,distal;};
-inline constexpr Lengths forelimb{54,83,0},hindlimb{53,70,39};
+inline constexpr Lengths forelimb{65,70,0},hindlimb{61,65,33};
 
 struct PawFrame {
     Vec x,y,z;
@@ -34,6 +34,32 @@ struct LegIK {
     PawFrame frame;
     bool limited=false;
 
+    // Calibrated for the seated and extended trunk profiles in model.hpp.
+    // Both hips follow one pelvis, even when only one hind paw is in swing.
+    static Vec pelvisCap(Vec center,const Posture& p) {
+        float back=std::min(p.paw[2].z,p.paw[3].z);
+        float lift=std::min(18.f,std::max(clearance(p,2),clearance(p,3)));
+        float tucked=ease((center.z-back+12)/58);
+        float fold=ease((.48f-p.hip)/.48f);
+        center.y+=(1-p.hip)*(11+15*tucked+fold*(7+15*tucked+1.43f*lift));
+        center.z+=5-14*tucked;
+        // Move towards the support midpoint only for the wide stance
+        // between sitting and standing. Bound the response to remote targets.
+        float mid=(p.paw[2].z+p.paw[3].z)*.5f;
+        float wide=ease((std::abs(p.paw[2].z-p.paw[3].z)-56)/56);
+        center.z+=.70f*wide*std::clamp(mid-center.z,-45.f,45.f);
+        return center;
+    }
+
+    // Open the hock as the paw passes under the body. Fade this bias
+    // near full reach and limit folding when the metatarsus is horizontal.
+    static float hockAngle(float control,float rise,float reach) {
+        float bias=.20f*ease((reach+5)/45)-.45f*ease((5-reach)/40);
+        float angle=std::clamp(control,-.20f,.20f)+bias*ease((145-std::hypot(rise,reach))/42);
+        float minimum=.18f*ease((reach-12)/18)-.72f*ease((rise-72)/34);
+        return std::max(angle,minimum);
+    }
+
     LegIK(const Posture& p,int i) {
         bool fore=i<2;
         float side=i%2?1.f:-1.f;
@@ -41,23 +67,35 @@ struct LegIK {
         float ext=p.chest;
         cap=fore?Vec{side*(30-8*ext)+sway,166-84*ext+94*p.shoulder,20+29*ext+.65f*p.lean}
                 :Vec{side*(42-21*ext)-sway,112-31*ext+90*p.hip,-25-53*ext-.32f*p.lean};
+        float crouch=ease((125-cap.y)/43);
+        if(fore) cap.y+=crouch*(12+.80f*std::min(clearance(p,i),18.f));
+        else cap=pelvisCap(cap,p);
         // Move the socket up within the shoulder as the torso settles.
-        root=cap-Vec{0,fore?27.f-22*ease((151-cap.y)/69):16.f,0};
+        root=cap-Vec{0,fore?27.f-19*ease((151-cap.y)/59):16.f,0};
         float scale=fore?1.f:11.f/12;
-        float lift=std::min(clearance(p,i),root.y-(fore?41.f:47.f));
-        frame=PawFrame(p.articulation[i],lift,cap.y-lift);
-        Vec offset=frame.rotate(Vec{0,24,-5}*scale);
+        // Leave room below the socket for the folded links. A trailing
+        // hind leg needs more clearance, while a normal swing uses up to 18.
+        float drop=81;
+        if(!fore) {
+            float trail=ease((root.z-p.paw[i].z+11)/60);
+            float extra=36*trail+11*ease((root.y-130)/24);
+            drop=82+std::min(extra,std::max(0.f,root.y-82-18));
+        }
+        float lift=std::clamp(clearance(p,i),0.f,std::max(0.f,root.y-drop));
+        frame=PawFrame(p.articulation[i],lift,(cap.y-lift)*(fore?.72f:.69f));
+        // The carpus settles back when prone. The hind chain terminates
+        // closer to the pad at the metatarsophalangeal joint.
+        Vec offset=frame.rotate(fore?Vec{0,24-9*crouch,-5-8*crouch}:Vec{0,15,-3});
         Lengths links=fore?forelimb:hindlimb;
-        // Stay below the angle that would take the hock across the
-        // target axis at maximum extension.
-        float hock=fore?0:std::clamp(p.articulation[i].hock,-.20f,.20f);
+        float hock=fore?0:hockAngle(p.articulation[i].hock,root.y-lift-offset.y,
+                                    p.paw[i].z+offset.z-root.z);
         float parallel=links.upper+links.distal*std::cos(hock);
         float lateral=links.distal*std::sin(hock);
         float a=std::hypot(parallel,lateral),b=links.lower;
 
         // Preserve floor height before lateral reach. The small gap at both
         // ends of the working range keeps the bend plane well-conditioned.
-        float nearLimit=fore?42.f:31.f,farLimit=a+b-2;
+        float farLimit=a+b-2;
         Vec origin=root-offset;
         sole=p.paw[i]-Vec{0,12*scale,0};
         sole.y=lift;
@@ -67,15 +105,9 @@ struct LegIK {
         sole.x=side*std::clamp(side*sole.x,18.f,side*origin.x+std::min(60.f,width));
         float dx=sole.x-origin.x;
         float depth=std::sqrt(std::max(0.f,width*width-dx*dx));
-        // When prone, keep the forepaw ahead of its elbow. The rear
-        // foot can also step behind the pelvis, lowering in a tight tuck.
-        float gap=std::sqrt(std::max(0.f,nearLimit*nearLimit-dx*dx-dy*dy));
-        float back=fore?std::max(-depth,gap-std::max(0.f,dy-nearLimit)):-depth;
+        // Forepaws have less backward travel as the chest comes down.
+        float back=fore?std::max(-depth,42-dy):-depth;
         sole.z=std::clamp(sole.z,origin.z+back,origin.z+depth);
-        if(!fore && gap>0) {
-            float dz=sole.z-origin.z;
-            sole.y=std::min(sole.y,origin.y-std::sqrt(std::max(0.f,nearLimit*nearLimit-dx*dx-dz*dz)));
-        }
         Vec delta=sole+offset-root;
         float d=std::sqrt(dot(delta,delta));
         Vec axis=delta*(1/d);

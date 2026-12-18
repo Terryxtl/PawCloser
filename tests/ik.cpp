@@ -27,7 +27,53 @@ static void lengths(const LegIK& k,int foot) {
     if(!fore) check(dot(k.lower-k.wrist,plane)<0,"reversed hock");
     check(distance(cross(k.frame.x,k.frame.y),k.frame.z)<.0001f,"paw frame flipped");
 }
-static void transitions() {
+// Count intersections with the actual deformed triangles of this limb only.
+// A torso or another paw can hide a misplaced joint in a whole-body test.
+struct LimbVolumes {
+    std::vector<size_t> triangles[4];
+
+    explicit LimbVolumes(const Mesh& mesh) {
+        for(size_t t=0;t<mesh.indices.size();t+=3) {
+            auto b=mesh.bindings[mesh.indices[t]];
+            if(b.part==Part::Arm || b.part==Part::Thigh)
+                triangles[b.side+(b.part==Part::Arm?0:2)].push_back(t);
+        }
+    }
+    bool inside(const Mesh& mesh,const Surface& skin,int foot,Vec joint) const {
+        // Shear an oblique ray onto +X to avoid the regular ring seams.
+        auto local=[&](size_t index) {
+            Vec v=skin[mesh.indices[index]].p-joint;
+            return Vec{v.x,v.y-.317f*v.x,v.z+.523f*v.x};
+        };
+        int hits=0;
+        for(size_t t:triangles[foot]) {
+            Vec a=local(t),b=local(t+1),c=local(t+2);
+            if((a.y>0 && b.y>0 && c.y>0)||(a.y<0 && b.y<0 && c.y<0)) continue;
+            float u=cross(b,c).x,v=cross(c,a).x,w=cross(a,b).x;
+            if((u<0 || v<0 || w<0) && (u>0 || v>0 || w>0)) continue;
+            if(u+v+w!=0 && (u*a.x+v*b.x+w*c.x)/(u+v+w)>0) ++hits;
+        }
+        return hits%2!=0;
+    }
+    void verify(const Mesh& mesh,const Surface& skin,const Skeleton& rig) const {
+        // Exclude the cap, sole and toe tips which belong on the surface.
+        for(int foot=0;foot<4;foot++) for(int k=1;k<=4;k++) {
+            if(!inside(mesh,skin,foot,rig.joint[bones::leg(foot)+k])) {
+                std::fprintf(stderr,"foot %d, control %d\n",foot,k);
+                throw std::runtime_error("joint outside its limb");
+            }
+        }
+    }
+};
+
+static void transitions(const Mesh& mesh,const LimbVolumes& volumes) {
+    Surface skin;
+    Skeleton rig;
+    Animator demo;
+    for(int j=0;j<720;j++) {
+        deform(mesh,demo.advance(1./60),skin,rig);
+        volumes.verify(mesh,skin,rig);
+    }
     constexpr Action choices[]={Action::Sit,Action::Lie,Action::Crawl,Action::Stand};
     for(Action from:choices) for(Action to:choices) {
         if(from==to) continue;
@@ -38,6 +84,10 @@ static void transitions() {
         Vec bend[4]{},lower[4]{};
         for(int j=0;j<720;j++) {
             Posture p=sim.advance(1./240);
+            if(j%4==3) {
+                deform(mesh,p,skin,rig);
+                volumes.verify(mesh,skin,rig);
+            }
             for(int i=0;i<4;i++) {
                 LegIK k(p,i);
                 lengths(k,i);
@@ -49,7 +99,8 @@ static void transitions() {
         }
     }
 }
-static void extremes(const Mesh& mesh) {
+static void extremes(const Mesh& mesh,const LimbVolumes& volumes) {
+    Skeleton rig;
     Surface skin;
     for(Action a:{Action::Sit,Action::Lie,Action::Stand,Action::Crawl}) {
         Animator sim;
@@ -70,7 +121,8 @@ static void extremes(const Mesh& mesh) {
                 if(goal==3) p.paw[i]={0,300,i<2?55.f:-60.f};
                 if(goal==4) p.paw[i].y+=20;
             }
-            deform(mesh,p,skin);
+            deform(mesh,p,skin,rig);
+            volumes.verify(mesh,skin,rig);
             View view(.72f);
             Shadows shadow(view,p);
             for(int i=0;i<4;i++) {
@@ -135,8 +187,11 @@ static void articulation(const Mesh& mesh) {
 }
 int main() {
     auto mesh=Sculpt{}.build();
-    transitions();
-    extremes(mesh);
+    check(std::abs(forelimb.upper/forelimb.lower-99.f/106)<.02f,"upper arm proportion");
+    check(std::abs(hindlimb.upper/hindlimb.lower-105.f/112)<.02f,"thigh proportion");
+    LimbVolumes volumes(mesh);
+    transitions(mesh,volumes);
+    extremes(mesh,volumes);
     articulation(mesh);
-    std::puts("4 IK chains, 12 transitions at 240 Hz, 320 limit cases and 16 independent toes passed");
+    std::puts("3200 mesh containment checks (16 points each), 4 IK chains, 12 transitions at 240 Hz, 320 limit cases and 16 independent toes passed");
 }
