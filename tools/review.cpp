@@ -20,7 +20,7 @@ int main(int argc,char** argv) {
     }
     Motion m;
     if(argc>1 && std::string(argv[1])=="--motion") {
-        for(int frame=0;frame<540;frame++) {
+        for(int frame=0;frame<640;frame++) {
             if(frame==150) m.beckon({.16,-.86});
             if(frame==280) m.aim({-.45,-.4});
             if(frame==341) m.aim({.84,.15});

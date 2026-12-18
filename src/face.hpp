@@ -2,14 +2,16 @@
 #include "drawing.hpp"
 
 namespace paw {
-inline void ear(Canvas& c,const Palette& p,double alert,bool back) {
+inline void ear(Canvas& c,const Palette& p,double alert,double away) {
     // The root sits inside the skull. Only the tip swivels into the light.
     auto g=c.group({-55,-32},.155*alert);
     Points shell={{-19,24},{-27,-5},{-30,-55},{-18,-60},
         {-8,-65},{21,-40},{43,-20},{32,2},{3,21},{-19,24}};
     c.shape(shell,light({-18,-46},{52,76},p.ear.top,p.ear.bottom),p.edge,.45);
     c.path(shell,paper());
-    if(back) return;
+    double visible=std::clamp(1.6-3.4*away,0.,1.);
+    if(visible<.01) return;
+    auto inner=c.group({-8*(1-visible),0},0,visible,1);
     Points velvet={{-17,12},{-24,-11},{-25,-50},{-18,-52},
         {-10,-55},{7,-29},{17,-6},{2,3},{-7,10},{-17,12}};
     c.path(velvet,light({-15,-22},{33,43},0xd78c74,0xa35143));
@@ -94,7 +96,7 @@ inline void face(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     for(int i:{-1,1}) {
         auto mirror=c.group({turn*7+turn*turn*8-i*std::abs(turn)*19,turn*turn*6},
                             0,-i*(1-.08*i*turn),1);
-        ear(c,p,s.ear+i*s.tilt,back);
+        ear(c,p,s.ear+i*s.tilt,back ? 1. : s.away);
     }
     Points skull={{-80,10},{-81,-29},{-42,-63},{-2,-64},
         {43,-67},{80,-28},{80,9},{80,43},{48,63},{16,65},
@@ -115,12 +117,17 @@ inline void face(Canvas& c,Coat coat,const Pose& s,bool back=false) {
                 {42,-13},{67,-15},{67,12},{67,43},{27,60},{0,60},{-27,60},{-67,43},{-67,12}},
                 Ink{0x906350,0x3e2926});
     }
-    auto features=c.group({turn*43,0},0,1-.25*std::abs(turn),1);
+    // The far eye disappears first. Roll the near eye and muzzle
+    // around the skull instead of squeezing the entire face to a line.
+    double profile=std::clamp((s.away-.15)/.35,0.,1.);
+    if(profile>0) c.clipShape(skull);
+    auto features=c.group({turn*43+57*profile*profile,0},0,1-.25*std::abs(turn),1);
     for(int side:{-1,1}) {
         double w=std::clamp(1.-side*turn*turn,0.,1.);
         if(w>.01) eye(c,p,s,side,w);
         whiskers(c,s,side);
     }
     muzzle(c,coat,p,s);
+    if(profile>0) c.endShape();
 }
 } // namespace paw

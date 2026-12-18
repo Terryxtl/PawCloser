@@ -33,13 +33,13 @@ struct Tracker {
 struct Footprint {
     Point at;
     double load;
-    void step(double t,double start,double end,Point target,double height) {
+    void step(double t,double start,double end,Point target,double height,double pressure=1) {
         if(t<=start) return;
         double u=ramp(t,start,end);
         double air=4*u*(1-u);
         at=mix(at,target,u);
         at.y-=height*air;
-        load=lerp(load,1,u)*(1-air);
+        load=lerp(load,pressure,u)*(1-air);
     }
 };
 inline Pose interpolate(const Pose& a,const Pose& b,double f) {
@@ -49,7 +49,7 @@ inline Pose interpolate(const Pose& a,const Pose& b,double f) {
     r.spine=mix(a.spine,b.spine,f);
     r.chest=mix(a.chest,b.chest,f);
     for(auto prop:{&Pose::tilt,&Pose::ear,&Pose::blink,&Pose::curiosity,
-                   &Pose::near,&Pose::walking,&Pose::probe,&Pose::breath,&Pose::turn,&Pose::whisker})
+                   &Pose::near,&Pose::away,&Pose::walking,&Pose::probe,&Pose::breath,&Pose::turn,&Pose::whisker})
         r.*prop=lerp(a.*prop,b.*prop,f);
     for(int i=0;i<2;i++) {
         r.hands[i]=mix(a.hands[i],b.hands[i],f);
@@ -67,8 +67,8 @@ class Motion {
     Point target{};
     Tracker eyes{{-.27,0},{.91,0}},head{{-.27,0},{.91,0}};
     Spring shift,nod,probe;
-    double atEdge=0;
-    Spring tapping{1,0},attention,lift,lean,walk,whisker,tail[5];
+    double atEdge=0,pivot=0;
+    Spring tapping{1,0},attention,lift,lean,whisker,tail[5];
     Pose prev,current;
     bool typing=true;
     double beat=0;
@@ -96,32 +96,74 @@ class Motion {
         }
         return {rest,0};
     }
+    // Keep distance fixed during a pivot, even on a second summons.
+    // Beyond the walking interval the same front view handles sitting
+    // and releasing the ledge. Turn only after putting the paws down.
+    void travel(bool called) {
+        // Both sets of tracks have all four feet down at these phases.
+        constexpr double stops[]={1.42,1.65,1.89,2.15};
+        constexpr double desk=stops[0],rim=stops[3],turnTime=.68;
+        if(called && pivot==0) phase=std::min(2.6,phase+dt);
+        else if(!called && phase>rim) phase=std::max(rim,phase-1.55*dt);
+        else if(!called && phase<=desk && pivot==0) phase=std::max(0.,phase-1.55*dt);
+        else if(!called && pivot==1 && phase>desk) phase=std::max(desk,phase-dt);
+        else {
+            // Finish an airborne step before turning at the next footprint.
+            if(pivot==0 || pivot==1) for(int i=1;i<4;i++) {
+                if(phase>stops[i-1] && phase<stops[i]) {
+                    phase=called ? std::max(stops[i-1],phase-dt) : std::min(stops[i],phase+dt);
+                    return;
+                }
+            }
+            pivot=std::clamp(pivot+(called || phase<=desk ? -dt : dt)/turnTime,0.,1.);
+        }
+    }
     void footfalls(double t,const Stroke (&taps)[2],double look) {
-        // Pivot out from the desk, then alternate hind and fore contacts.
-        // The far hind paw passes behind the belly during the turn.
-        Footprint left{{118,278},.52},right{{282,278},.52};
-        right.step(t,1.03,1.33,{147,244},12);
-        left.step(t,1.34,1.53,{89,266},13);
-        right.step(t,1.56,1.76,{164,263},13);
-        left.step(t,1.79,2.01,{111,288},14);
-        right.step(t,2.03,2.27,{235,344},10);
-        left.step(t,2.28,2.52,{143,349},10);
-        current.feet[0]=left.at;
-        current.feet[1]=right.at;
-        current.hindLoad[0]=left.load;
-        current.hindLoad[1]=right.load;
-
+        Footprint rear[2]={{{118,278},.52},{{282,278},.52}};
         Footprint front[2]={{{163,249},0},{{237,233},0}};
-        front[1].step(t,.86,1.06,{249,252},7);
-        front[0].step(t,1.08,1.30,{188,269},9);
-        front[0].step(t,1.43,1.66,{222,291},18);
-        front[1].step(t,1.69,1.90,{288,279},18);
-        front[0].step(t,1.92,2.10,{209,307},13);
-        // Only reach over the rim after the last ground step.
+        rear[1].step(t,1.00,1.18,{265,229},10);
+        rear[0].step(t,1.19,1.36,{135,229},10);
+        front[1].step(t,.90,1.09,{233,262},7);
+        front[0].step(t,1.10,1.32,{167,262},9);
+        rear[0].step(t,1.39,1.55,{130,251},15);
+        front[0].step(t,1.43,1.59,{161,287},19);
+        rear[1].step(t,1.61,1.78,{270,268},16);
+        front[1].step(t,1.67,1.83,{239,305},20);
+        rear[0].step(t,1.85,2.02,{130,272},14);
+        front[0].step(t,1.91,2.09,{161,307},15);
+        rear[1].step(t,2.11,2.29,{259,344},10);
+        rear[0].step(t,2.31,2.52,{141,344},10);
         front[0].step(t,2.10,2.38,{118,ledgeY(current)-16.2},27);
         front[1].step(t,2.39,2.55,{282,ledgeY(current)-13.8},16);
+
+        if(pivot>0) {
+            // Rear view has its own tracks. The nearer hind paws lead
+            // the silhouette and the forepaws land further up the desk.
+            Footprint hind[2]={{{147,310},1},{{253,310},1}};
+            Footprint fore[2]={{{173,264},1},{{227,264},1}};
+            double home=2.10-t;
+            hind[1].step(home,.01,.18,{250,285},15);
+            fore[1].step(home,.08,.25,{226,241},14);
+            hind[0].step(home,.27,.44,{150,265},15);
+            fore[0].step(home,.32,.49,{174,217},16);
+            hind[1].step(home,.51,.67,{250,265},15);
+            fore[1].step(home,.56,.72,{226,217},13);
+            // Step around the planted diagonal, then exchange support.
+            // Each indexed pair stays in screen order throughout the turn.
+            double y=245+43*ramp(t,1.37,2.10);
+            front[1].step(pivot,0,.23,{273,y-16},12);
+            rear[0].step(pivot,0,.23,{122,y+6},11);
+            front[0].step(pivot,.25,.49,{215,y+8},14);
+            rear[1].step(pivot,.25,.49,{176,y-16},12);
+            front[0].step(pivot,.51,.74,fore[0].at,14,fore[0].load);
+            rear[1].step(pivot,.51,.74,hind[1].at,12,hind[1].load);
+            front[1].step(pivot,.76,1,fore[1].at,13,fore[1].load);
+            rear[0].step(pivot,.76,1,hind[0].at,11,hind[0].load);
+        }
         double leaveKeys=std::max(look,ramp(t,.68,.86));
         for(int i=0;i<2;i++) {
+            current.feet[i]=rear[i].at;
+            current.hindLoad[i]=rear[i].load;
             current.contact[i]=taps[i].load;
             current.foreLoad[i]=front[i].load;
             current.hands[i]=mix(taps[i].hand,front[i].at,leaveKeys);
@@ -132,18 +174,18 @@ class Motion {
         time+=dt;
         hold=std::max(0.,hold-dt);
         bool called=hold>0;
-        phase=std::clamp(phase+(called?1.:-1.55)*dt,0.,2.6);
+        travel(called);
         auto& p=current;
         double focus=attention.follow(called?1:0,21,dt);
         double look=lift.follow(ramp(phase,.18,.65),14,dt);
-        double route=walk.follow(phase,40,dt);
+        double route=phase-.05; // brief delay after the ears react
         double run=ramp(route,1.08,2.47);
         double close=ramp(run,.52,1.);
         p.near=run;
         p.breath=std::sin(time*2.65);
         // A key already in flight gets to release. No queued strikes on return.
         if(typing && phase<.26) beat=std::fmod(beat+dt,Phrase::period);
-        double intensity=tapping.follow(typing && !called?1:0,26,dt);
+        double intensity=tapping.follow(typing && !called && phase<.26?1:0,26,dt);
         Stroke taps[]={stroke(0,intensity),stroke(1,intensity)};
         double weight=shift.follow(taps[1].load-taps[0].load,19,dt);
         double dip=nod.follow(taps[0].load+taps[1].load,22,dt);
@@ -151,9 +193,11 @@ class Motion {
         Point gaze=mix(work,target,focus);
         p.gaze=eyes.follow(gaze,39,dt);
         Point h=head.follow(gaze,10,dt);
-        double low=ramp(route,.94,1.38)*(1-ramp(route,2.01,2.46));
+        double low=ramp(route,.94,1.36)*(1-ramp(route,2.10,2.46));
         p.walking=low;
-        p.turn=(.135+.11*look)*h.x+.19*low;
+        p.away=ramp(pivot,0,1);
+        double side=p.profile();
+        p.turn=(.135+.11*look)*h.x*(1-p.away)*(1-side)+side;
         p.curiosity=look;
         double perk=ramp(phase,.02,.14)*(1-ramp(phase,.14,.41));
         p.ear=focus*(.66+.43*perk)+.052*p.breath;
@@ -166,15 +210,12 @@ class Motion {
         p.blink=blink(t-3.41)+blink(t-7.86)+.71*blink(t-8.17);
         footfalls(route,taps,look);
         double x=200+run*h.x*10;
-        // The back becomes visible in three-quarter view. The head leads
-        // the turn, the pelvis follows and the spine stays nearly level.
-        double travel=ramp(route,1.26,1.98);
-        double straighten=ramp(route,1.84,2.27);
+        double progress=ramp(route,1.35,2.10);
         double sway=p.foreLoad[0]-p.foreLoad[1];
         double bob=3*(p.foreLoad[0]+p.foreLoad[1]-1.5);
-        Point shoulder{209+34*travel-27*straighten+3*sway,177+32*travel+bob};
-        Point pelvis{129+15*travel+26*straighten,158+26*travel+2*(p.hindLoad[0]+p.hindLoad[1]-1.5)};
-        p.spine=(pelvis-shoulder)*low;
+        Point shoulder{200+35*side+3*sway,177+39*progress+bob-30*p.away};
+        double hips=2*(p.hindLoad[0]+p.hindLoad[1]-1.5);
+        p.spine=Point{-78*side-5*sway,-29+59*p.away+hips}*low;
         atEdge=called && route>2.46 ? atEdge+dt : 0;
         double sniff=ramp(atEdge,.08,.55)*(1-ramp(atEdge,.72,1.38));
         double inspect=ramp(atEdge,1.4,2.2)*(.36+.31*h.y);
@@ -183,9 +224,9 @@ class Motion {
         p.chest=mix(upright,shoulder,low);
         p.chest.y+=1.3*p.breath;
         Point raised{x+2*weight,111+32*run+22*p.probe+std::abs(p.tilt)*(57+35*run)+2.6*dip};
-        Point forward{shoulder.x+31-15*straighten,shoulder.y-42+6*straighten};
-        p.head=mix(raised,forward,low)+Point{h.x*6,1.25*p.breath+h.y*2.6};
-        double signal=std::sin(time*2.42)*10+std::sin(time*4.13)*3+walk.v*7+weight*3;
+        Point forward{shoulder.x+29*side,shoulder.y-45+7*side};
+        p.head=mix(raised,forward,low)+Point{h.x*6*(1-p.away),1.25*p.breath+h.y*2.6};
+        double signal=std::sin(time*2.42)*10+std::sin(time*4.13)*3+(run-prev.near)*7/dt+weight*3;
         for(int i=0;i<5;i++) {
             signal=tail[i].follow(signal,12,dt);
             p.tail[i]=signal*(i+1)*.25;

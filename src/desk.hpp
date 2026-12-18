@@ -128,8 +128,9 @@ inline void desk(Canvas& c,const Pose& s) {
 }
 inline double deskOffset(const Pose& s) {
     // Keep the front edge below the toes, even on a mid-stride reversal.
-    // Clear the mouse as the outside hind paw steps wide.
-    double travel=119*s.near+65*s.walking;
+    // Bring the keyboard back into view as the cat walks away.
+    double clear=std::clamp((s.near-.14)/.28,0.,1.);
+    double travel=119*s.near+(32+33*clear)*s.walking;
     return std::max({travel,s.feet[0].y-281,s.feet[1].y-281});
 }
 inline void scene(Canvas& c,const Pose& s,Coat coat=Coat::Tuxedo) {
@@ -145,6 +146,6 @@ inline void scene(Canvas& c,const Pose& s,Coat coat=Coat::Tuxedo) {
     if(y<340) {
         c.line({20,y},{380,y},2,outline);
     }
-    hands(c,coat,s);
+    if(s.away<.5) hands(c,coat,s);
 }
 } // namespace paw

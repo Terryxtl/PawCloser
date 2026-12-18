@@ -26,6 +26,7 @@ inline void body(Canvas& c,Coat coat,const Pose& s) {
     double belly=74+.68*reach;
     // Open the seated silhouette along the projected spine. Keep the
     // croup over the rear legs and the brisket behind the forelegs.
+    double side=s.profile();
     auto rump=[&](Point rest,Point offset) { return mix(rest,offset,walk)+s.spine; };
     Points pear={rump({-96,40},{-54,4}),rump({-98,1},{-54,-41}),
                  rump({-69,-11},{-18,-64}),rump({-53,-58},{20,-61}),
@@ -35,14 +36,24 @@ inline void body(Canvas& c,Coat coat,const Pose& s) {
                  mix({97,72},{-2,41},walk),mix({75,belly},{-20,20},walk),
                  rump({0,belly},{39,39}),rump({-75,belly},{-8,44}),
                  rump({-96,73},{-54,50}),rump({-96,40},{-54,4})};
-    c.shape(pear,light({-54,-7},{124,101},p.fur.top,p.fur.bottom),p.edge,.52);
-    c.path(pear,paper());
+    // End-on views foreshorten the spine. Round the silhouette over
+    // the shoulders on approach and over the haunches on the way back.
+    double cy=s.spine.y*s.away;
+    double rx=68+6*s.away,ry=58+6*s.away;
+    Points round={{-rx,cy},{-rx,cy-42},{-45,cy-ry},{-20,cy-ry},
+        {-10,cy-ry-2},{10,cy-ry-2},{20,cy-ry},{45,cy-ry},{rx,cy-42},{rx,cy},
+        {rx,cy+36},{43,cy+49},{0,cy+49},{-43,cy+49},{-rx,cy+36},{-rx,cy}};
+    auto knot=[&](int i) { return mix(pear.begin()[i],round.begin()[i],walk*(1-side)); };
+    Points contour={knot(0),knot(1),knot(2),knot(3),knot(4),knot(5),knot(6),knot(7),
+                    knot(8),knot(9),knot(10),knot(11),knot(12),knot(13),knot(14),knot(15)};
+    c.shape(contour,light({-54,-7},{124,101},p.fur.top,p.fur.bottom),p.edge,.52);
+    c.path(contour,paper());
 }
 inline void collar(Canvas& c,Coat coat,const Pose& s) {
     auto p=palette(coat);
     auto g=c.group(s.chest,0,1+.24*s.near*(1-s.walking),1+s.breath*.021);
-    double drop=10*s.near*s.near+14*s.walking;
-    auto bib=c.group({s.turn*25+10*s.walking,drop},0,
+    double drop=10*s.near*s.near+14*s.walking-32*s.away;
+    auto bib=c.group({s.turn*25+10*s.profile(),drop},0,
                      (1-.57*std::abs(s.turn))*(1+.38*s.near),1+.72*s.near);
     // The bib wraps under the jaw. An off-centre point and small tufts break
     // the symmetry at the edge where the chest fur changes direction.
@@ -57,8 +68,8 @@ inline void collar(Canvas& c,Coat coat,const Pose& s) {
     c.path(bibShape,shade({s.head.x-s.chest.x,chin-3},{69,23},.38,0x633d31));
 }
 inline void tail(Canvas& c,const Palette& p,const Pose& s) {
-    Point base=mix({-80+87*s.near,70-22*s.near},{-24,-6},s.walking);
-    auto root=c.group(s.chest+s.spine+base,-.02+.29*s.walking,1-.14*s.walking,1);
+    Point base=mix({-80+87*s.near,70-22*s.near},{-37+38*s.away-9*s.profile(),2},s.walking);
+    auto root=c.group(s.chest+s.spine+base,-.02+.21*s.profile()-.22*s.away,1-.14*s.walking,1);
     const Point bend{s.tail[1]*.65,s.tail[2]*.24};
     const Point tip{s.tail[4],s.tail[4]*.45};
     Points plume={{8,0},{-26,1},bend+Point{-72,-17},bend+Point{-79,-57},
@@ -91,7 +102,7 @@ inline void foreleg(Canvas& c,const Palette& p,const Pose& s,int i) {
     double lifted=std::clamp((106-w.y)/41.,0.,1.)*(1-s.near);
     double reach=std::max(0.,w.x-15)*(1-s.near);
     double ex=22+lifted*12+reach*.8,ey=w.y*.59;
-    ex+=(19+.42*w.x-side*(9+9*(1-s.foreLoad[i]))-ex)*s.walking;
+    ex+=(19+.42*w.x-side*s.profile()*(9+9*(1-s.foreLoad[i]))-ex)*s.walking;
     Point out=w+Point{16,6},in=w+Point{-17,5};
     Points sleeve={{-6,-12},{10,4},{ex+2,ey-24},{ex,ey},
         {ex-1,ey+22},w+Point{24,6},out,
@@ -109,6 +120,7 @@ inline void foreleg(Canvas& c,const Palette& p,const Pose& s,int i) {
     c.path({w+Point{-16,-5},w+Point{-20,-26},{-6,ey-17},{7,ey-19},
             {-7,ey-19},w+Point{-22,-24},w+Point{-16,-5}},wash(0x170f11,.42));
 }
+inline void hands(Canvas& c,Coat coat,const Pose& s);
 inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     auto p=palette(coat);
     double walk=s.walking;
@@ -116,7 +128,12 @@ inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     Point shadow=mix({s.chest.x-15,floor},{s.chest.x+s.spine.x*.5,s.chest.y+97},walk);
     c.shadow(shadow,133,12+19*walk,.31-.13*walk);
     c.shadow(shadow+Point{7,-1},98,6,.27*(1-walk));
-    if(!back) tail(c,p,s);
+    bool returning=s.away>=.5;
+    if(returning) {
+        face(c,coat,s,true);
+        for(int i=0;i<2;i++) foreleg(c,p,s,i);
+        hands(c,coat,s);
+    } else if(!back) tail(c,p,s);
     auto rearPaw=[&](int i) {
         c.shadow(s.feet[i]+Point{0,13},24,7,.12+.50*s.hindLoad[i]);
         pawTip(c,p,s.feet[i],i?-.18:.18,.86,s.hindLoad[i]);
@@ -126,12 +143,12 @@ inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     bool behind=walk>.33 || s.near>.5;
     for(int i=0;i<2;i++) {
         double side=2.*i-1;
-        Point hip=s.chest+s.spine+Point{side*(62-36*s.walking),28-26*s.walking};
+        Point hip=s.chest+s.spine+Point{side*(62-(17+19*s.profile())*s.walking),28-26*s.walking};
         Point foot=s.feet[i]-hip;
         foot.x*=side;
         auto leg=c.group(hip,0,side,1);
         // A rear ankle breaks the line between the forward knee and paw.
-        Point hock={foot.x-side*15,foot.y-31};
+        Point hock={foot.x-side*15*s.profile(),foot.y-31};
         Point outer=mix({34,29},hock+Point{20,-10},s.walking);
         Point inner=mix({-31,39},hock+Point{-18,-8},s.walking);
         Points haunch={{-26,-3},{-8,-18},{17,-10},{23,6},
@@ -143,13 +160,29 @@ inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     }
     if(behind) for(int i=0;i<2;i++) rearPaw(i);
     body(c,coat,s);
+    if(returning) {
+        // The near cheek remains in front until the turning shoulder
+        // progressively covers it. Keep the tail above the haunches.
+        if(s.away<.80) {
+            double x=s.head.x-98+510*(s.away-.5),y=s.chest.y;
+            c.clipShape({{x-100,y-120},{x-100,y-120},{x-100,y-73},{x-100,y-73},
+                         {x-26,y-73},{x,y-43},{x,y+4},
+                         {x,y+57},{x-60,y+80},{x-100,y+80},
+                         {400,340},{400,340},{400,340},{400,0},{400,0},{400,0},
+                         {x-100,0},{x-100,0},{x-100,y-120}});
+            face(c,coat,s,true);
+            c.endShape();
+        }
+        tail(c,p,s);
+        return;
+    }
     for(int i=0;i<2;i++) {
         if(!behind) rearPaw(i);
         if(back) continue;
         c.shadow(s.hands[i]+Point{3,9},30,25,.51*(1-walk),0x120c0c);
         foreleg(c,p,s,i);
     }
-    if(!back) collar(c,coat,s);
+    if(!back && s.away<.39) collar(c,coat,s);
     if(back) {
         auto root=c.group({30,-10},0,1,1);
         tail(c,p,s);

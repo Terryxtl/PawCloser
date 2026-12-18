@@ -10,6 +10,7 @@ using namespace paw;
 void compare(const Pose& a,const Pose& b){
     CHECK(length(a.head-b.head)<1e-7 && length(a.chest-b.chest)<1e-7);
     CHECK(length(a.spine-b.spine)<1e-7 && std::abs(a.walking-b.walking)<1e-7);
+    CHECK(std::abs(a.away-b.away)<1e-7);
     CHECK(std::abs(a.probe-b.probe)<1e-7);
     CHECK(length(a.gaze-b.gaze)<1e-7 && std::abs(a.tilt-b.tilt)<1e-7);
     for(int j=0;j<2;j++){
@@ -38,7 +39,8 @@ std::vector<Pose> replay(int hz) {
         }
         trace.push_back(m.advance(next-t)); t=next;
     }
-    CHECK(trace[23].near>.6 && trace[28].near<trace[23].near);
+    CHECK(trace[23].near>.6 && trace[28].away>.3);
+    CHECK(trace[28].near==trace[29].near); // turn in place
     CHECK(trace[54].near>.99 && trace.back().near<.001);
     return trace;
 }
@@ -69,6 +71,8 @@ void interruptions(){
     compare(a.advance(120),b.advance(.1));
     for(int i=0;i<85;i++) a.advance(.1);
     CHECK(!a.approaching() && a.state().near<.001);
+    for(int i=0;i<10;i++) a.advance(.1);
+    CHECK(a.state().away==0 && a.state().walking==0);
     CHECK(length(a.state().feet[0]-Point{118,278})<.11);
     CHECK(length(a.state().feet[1]-Point{282,278})<.11);
 }
@@ -133,7 +137,7 @@ void fourPawWalk() {
     m.beckon({.8,-.4});
     for(bool returning:{false,true}) {
         if(returning) m.retreat();
-        int samples=0;
+        int samples=0,turns=0;
         bool frontSwing[2]={},rearSwing[2]={};
         for(int tick=0;tick<720;tick++) {
             auto prev=m.state();
@@ -141,24 +145,58 @@ void fourPawWalk() {
             m.advance(1./240);
             const auto& s=m.state();
             if(s.walking<.999 || prev.walking<.999) continue;
-            samples++;
-            // The rump trails the shoulders. At least one forepaw and
-            // one hind paw must actually stay fixed through each tick.
-            CHECK(s.spine.x< -60 && std::abs(s.spine.y)<35);
+            bool straight=s.away==(returning?1.:0.);
+            if(straight) samples++;
+            if(s.away>0 && s.away<1) {
+                turns++;
+                CHECK(returning && std::abs(s.near-prev.near)<1e-8);
+            } else if(straight) {
+                CHECK(std::abs(s.spine.x)<6 && std::abs(s.head.x-200)<10);
+                CHECK(returning ? s.spine.y>25 : s.spine.y< -25);
+                for(int i=0;i<2;i++)
+                    CHECK(returning ? s.feet[i].y>s.hands[i].y : s.feet[i].y<s.hands[i].y);
+            }
             CHECK(s.head.y>s.chest.y-50);
+            // The only front-facing frames on return are the two ends.
+            if(returning && s.away==0) CHECK(s.near>.81 || s.near<.12);
             bool frontSupport=false,rearSupport=false;
             for(int i=0;i<2;i++) {
                 double front=length(s.hands[i]-prev.hands[i]);
                 double rear=length(s.feet[i]-prev.feet[i]);
                 if(s.foreLoad[i]==1 && front<1e-8) frontSupport=true;
                 if(s.hindLoad[i]==1 && rear<1e-8) rearSupport=true;
-                if(s.foreLoad[i]<.2 && front>.1) frontSwing[i]=true;
-                if(s.hindLoad[i]<.2 && rear>.1) rearSwing[i]=true;
+                if(straight && s.foreLoad[i]<.2 && front>.1) frontSwing[i]=true;
+                if(straight && s.hindLoad[i]<.2 && rear>.1) rearSwing[i]=true;
             }
             CHECK(frontSupport && rearSupport);
         }
-        CHECK(samples>85);
+        CHECK(samples>150 && (returning ? turns>300 : turns==0));
         for(int i=0;i<2;i++) CHECK(frontSwing[i] && rearSwing[i]);
+    }
+}
+void redirectWalk() {
+    // Interrupt both a step and the pivot itself. Never travel sideways
+    // while turning, and never resume approach with the tail facing us.
+    for(int delay:{30,100,200,280,340,440,510}) {
+        Motion m;
+        m.beckon({0,0});
+        for(int i=0;i<30;i++) m.advance(.1);
+        m.retreat();
+        for(int i=0;i<delay+720;i++) {
+            if(i==delay) m.beckon({1,-1});
+            auto prev=m.state();
+            m.advance(1./240);
+            const auto& p=m.state();
+            if(p.away>0 && p.away<1) CHECK(std::abs(p.near-prev.near)<1e-8);
+            if(p.near>prev.near+1e-8) CHECK(p.away==0);
+            if(p.walking==1) {
+                CHECK(std::max(p.foreLoad[0],p.foreLoad[1])==1);
+                CHECK(std::max(p.hindLoad[0],p.hindLoad[1])==1);
+            }
+            CHECK(length(p.head-prev.head)<3);
+            for(int j=0;j<2;j++) CHECK(length(p.hands[j]-prev.hands[j])<4);
+        }
+        CHECK(m.state().near>.999 && m.state().away==0);
     }
 }
 void approachPosture() {
@@ -207,9 +245,11 @@ void reelCoverage() {
             if(pose.blink>.92) blink=true;
         }
         if(i==704) CHECK(pose.near>.99 && reel.cat.approaching());
-        if(i==837) CHECK(pose.near<.001 && !reel.cat.approaching());
+        if(i==800) CHECK(pose.away==1 && pose.near<.6 && !reel.cat.approaching());
+        if(i==920) CHECK(pose.near<.001 && pose.away==0 && !reel.cat.approaching());
         if(i==1048) release=!reel.cat.approaching() && pose.near>.3 && pose.near<.85;
-        if(i==1088) CHECK(reel.cat.approaching() && pose.near<.01 && pose.curiosity>.99 && pose.tilt<-.3);
+        if(i==1088) CHECK(reel.cat.approaching() && pose.away>.5 && pose.curiosity>.99);
+        if(i==1118) CHECK(reel.cat.approaching() && pose.away==0 && pose.near>.85);
         if(length(reel.window)>10) movingWindow=true;
     }
     CHECK(rest && blink && release && movingWindow && approaches==2);
@@ -217,6 +257,7 @@ void reelCoverage() {
 }
 int main(){
     fourPawWalk();
+    redirectWalk();
     approachPosture();
     reelCoverage();
     deskContacts();

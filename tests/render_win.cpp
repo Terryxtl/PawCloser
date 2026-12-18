@@ -51,15 +51,16 @@ int main(int argc,char** argv){
             Motion m;
             m.beckon({-.5,-.4});
             Reel reel;
-            for(int frame=record?0:-1;frame<(record?Reel::frames:31);frame++){
+            for(int frame=record?0:-1;frame<(record?Reel::frames:64);frame++){
                 Pose pose;
                 if(record) pose=reel.next();
                 else if(frame<0) {
                     // A known front view for pixel probes of pupil masks and Esc.
                     pose.head={200,110}; pose.gaze={0,0};
                 } else {
+                    if(frame==31) m.retreat();
                     pose=m.advance(.1);
-                    if(frame%3!=0) continue;
+                    if(frame>30 ? (frame!=42 && frame!=63) : frame%3!=0) continue;
                 }
                 dc->BeginDraw();
                 if(record) {
@@ -119,14 +120,19 @@ int main(int argc,char** argv){
                 }
                 context->Unmap(copy.Get(),0);
                 unsigned area=desc.Width*desc.Height;
-                if(clear<area/5 || solid<area/6 || amber<area/600){
+                // Both amber eyes disappear during the rear-view walk and
+                // must be visible again once seated at the keyboard.
+                bool rear=frame==42;
+                bool wrongView=rear ? (pose.away!=1 || amber>area/1600)
+                                    : (pose.away!=0 || amber<area/600);
+                if(clear<area/5 || solid<area/6 || wrongView){
                     std::cerr<<size<<"% frame "<<frame<<" transparent="<<clear
                              <<" opaque="<<solid<<" amber="<<amber<<"\n";
                     return 1;
                 }
             }
             dc->SetTarget(nullptr);
-            if(!record) std::cout<<size<<"%: 11 poses and static eye + Esc probes passed\n";
+            if(!record) std::cout<<size<<"%: 13 poses and static eye + Esc probes passed\n";
         }
     } catch(HRESULT hr) {
         std::cerr<<"D3D11/D2D failure: "<<std::hex<<unsigned(hr)<<"\n";

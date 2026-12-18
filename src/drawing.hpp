@@ -86,13 +86,15 @@ struct Canvas {
 struct Pose {
     Point gaze{}, head{200,119}, chest{200,214};
     Point hands[2]={{147,269},{252,232}}, feet[2]={{118,278},{282,278}};
-    Point spine{}; // projected shoulder-to-pelvis offset in the angled walk
+    Point spine{}; // projected shoulder-to-pelvis offset in screen space
+    double away=0; // half-turn from facing the viewer to facing the desk
+    double profile() const { return std::sin(3.141592653589793*away); }
     double walking=0, foreLoad[2]={}, hindLoad[2]={.52,.52};
     double tilt=0,ear=0,blink=0,curiosity=0,near=0,probe=0,breath=0,turn=0;
     double tail[5]={}, whisker=0,contact[2]={};
 };
 inline double ledgeY(const Pose& s) { return 317+(1-s.near)*72; }
-inline double headScale(const Pose& s) { return 1+.38*s.near+.19*s.probe-.23*s.walking*s.near; }
+inline double headScale(const Pose& s) { return 1+.38*s.near+.19*s.probe-.23*s.walking*s.near-.16*s.away; }
 enum class Coat { Tuxedo, Midnight, Seal };
 struct Palette {
     Ink fur,ear,mitten,bib,iris;
