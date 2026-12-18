@@ -7,12 +7,35 @@ using namespace paw::npr;
 static void require(bool ok,const char* message){
     if(!ok) throw std::runtime_error(message);
 }
+// Compare the actual front and side silhouettes in rest space.
+static void checkFace(const Mesh& mesh) {
+    float brow=0,cheek=0,jaw=0,muzzle=0,eye=0,nose=0;
+    float chin=201;
+    for(const auto& a:mesh.vertices) {
+        Vec p=a.p;
+        if(a.paint==Head) {
+            chin=std::min(chin,p.y);
+            float x=std::abs(p.x);
+            if(p.y>=235 && p.y<=245) brow=std::max(brow,x);
+            if(p.y>=180 && p.y<=205) cheek=std::max(cheek,x);
+            if(p.y>=140 && p.y<=150) jaw=std::max(jaw,x);
+            if(p.y>=155 && p.y<=175) muzzle=std::max(muzzle,p.z);
+        }
+        if(a.paint==Eye) eye=std::max(eye,p.z);
+        if(a.paint==Nose) nose=std::max(nose,p.z);
+    }
+    require(brow>.82f*cheek && brow<cheek,"narrow forehead");
+    require(jaw>.60f*cheek && jaw<.76f*cheek,"lost jaw taper");
+    require(chin>=132 && chin<=136,"chin height below the mouth");
+    require(eye>0 && muzzle>eye+10 && nose>muzzle && nose<muzzle+6,"flat or detached muzzle");
+}
 int main() {
     auto mesh=Sculpt{}.build();
     auto& v=mesh.vertices;
     auto& i=mesh.indices;
     require(!v.empty() && !i.empty() && i.size()%3==0,"invalid mesh");
     require(v.size()<=7288 && i.size()/3<=14512,"smoothing increased mesh budget");
+    checkFace(mesh);
     std::map<std::pair<uint32_t,uint32_t>,int> edges;
     for(auto& a:v){
         require(std::isfinite(dot(a.p,a.p)+a.u+a.v) && a.p.y>=-.001f,"rest position");
