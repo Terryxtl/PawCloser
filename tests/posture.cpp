@@ -82,7 +82,9 @@ static void silhouette(const Mesh& mesh,const Surface& skin,int frame) {
               "seated shoulders must taper into the neck");
         return;
     }
-    check(chest>44 && waist<chest*.9f && flank>belly+7 && rump>back+5,
+    if(frame==390) check(chest>40 && chest<44,"crawl chest width");
+    else check(chest>44,"resting chest too narrow");
+    check(waist<chest*.9f && flank>belly+7 && rump>back+5,
           "lost waist, flank tuck or back curve");
     if(frame==180) check(belly<8,"prone body floats");
     if(frame==390) check(belly>40 && belly<57,"crawl height");

@@ -64,6 +64,18 @@ static void replay(const Stage& stage) {
                 ++holds;
             }
         }
+        // The walking chest stays above the forelegs even during weight shifts.
+        if(s.depart==1 && s.close==0) {
+            float left=0,right=0;
+            for(size_t v=0;v<surface.size();v++) {
+                if(stage.cat.bindings[v].part!=Part::Torso) continue;
+                Vec point=surface[v].p;
+                if(point.z<25 || point.z>55) continue;
+                left=std::min(left,point.x);
+                right=std::max(right,point.x);
+            }
+            check(right-left>80 && right-left<86,"walking chest width");
+        }
         // Check the actual mesh, including the space around the pressed cap.
         for(size_t v=0;v<surface.size();v++) {
             auto q=s.root.world(surface[v].p);

@@ -24,7 +24,13 @@ struct Ring {
 struct Trunk {
     Ring rows[torsoRows+1];
     Vec axis,front;
-    Trunk(Skeleton& rig,float ext,float hip,float chest,float sway,float bob,float lean) {
+    Trunk(Skeleton& rig,const Posture& pose,float sway,float bob) {
+        float ext=pose.chest;
+        // Blend with the stance as the feet come under the trunk. Preserve
+        // the spine length and vertical profile when narrowing the ribs.
+        float tuck=0;
+        for(auto& paw:pose.articulation) tuck+=.25f*paw.tuck;
+        float gait=std::max(tuck,pose.drive);
         Pitch turn(ext*pi*.5f);
         axis=turn({0,1,0});
         front=turn({0,0,1});
@@ -39,6 +45,7 @@ struct Trunk {
             // The upper spine follows the head, while the pelvis leads the fold.
             float shoulder=ease((station-6)/11.f);
             center.y+=(68-56*shoulder)*ext*(1-ext);
+            w*=1-gait*(.10f+.04f*shoulder);
             rows[i]={center,{w,0,0},turn({0,0,depth})};
         }
         // Fold the neutral profile first. The sparse spine carries weight
@@ -47,9 +54,9 @@ struct Trunk {
             int i=bones::spineRows[j];
             float station=spineStation[i];
             float shoulder=ease((station-6)/11.f);
-            float lift=hip+(chest-hip)*shoulder;
+            float lift=pose.hip+(pose.shoulder-pose.hip)*shoulder;
             rig.joint[j]=rows[i].center+Vec{sway*(station*.1f-1),90*lift+bob*.45f,
-                                            lean*(shoulder-.32f)};
+                                            pose.lean*(shoulder-.32f)};
         }
         rig.skin(0,bones::spineRows,rows,rows);
     }
@@ -291,7 +298,7 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out,Skeleton& r
     float ext=pose.chest,raise=pose.shoulder;
     Pitch neck(.10f*pose.head-.16f*raise+.016f*bob+pose.nod);
     Vec skull={.55f*sway,229-146*ext+100*raise+22*(ext-pose.head)+bob-54*pose.nod,21+79*ext-3*raise+pose.lean};
-    Trunk torso(rig,ext,pose.hip,raise,sway,bob,pose.lean);
+    Trunk torso(rig,pose,sway,bob);
     PosedLimb limbs[]={{pose,0,rig},{pose,1,rig},{pose,2,rig},{pose,3,rig}};
     TailBend tail(pose,rig);
     Ears ears(pose);

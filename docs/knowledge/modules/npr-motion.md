@@ -33,7 +33,7 @@ Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after 
 
 ## Workbench contacts
 
-- Status: narrow gait verified locally on Linux GCC 14.2, working tree based on `d39490d` (uncommitted at verification). Windows WARP and desktop presentation need separate checks.
+- Status: walking silhouette verified locally on Linux GCC 14.2, working tree based on `2de9ff6` (uncommitted at verification). Windows WARP and desktop presentation need separate checks.
 - Earlier Windows verification: [9f4f11f15808aa5eedde330272ed89c8b1bb62e8](https://github.com/Terryxtl/PawCloser/actions/runs/50234371852)
 - Evidence: `src/npr/workbench.hpp` · Bench, Route::sample, Workbench::tick, `src/npr/stage.hpp` · Stage::compose, `tests/workbench.cpp` · path, cadence, finishStride, replay, interrupts
 
@@ -42,6 +42,8 @@ The desktop workbench has its own 240 Hz controller. The turntable's Animator st
 Route::track interpolates 15 path segments across eight 144-tick strides. Route::stance widths index landings, not path knots. Recheck both when changing a bend. Each paw lands near the midpoint of its next support interval. The four lift offsets leave all paws down at the boundary. Check IK limits through the whole turn, as a valid landing alone does not guarantee a reachable stance. Workbench uses its own heading, gaze spring and tail delay because the portrait pivots on a different clock. Its eight-second call includes travel time.
 
 `PawControl::tuck` blends each limb into its narrow stance during the first swing. A shared body clock would resize one pad while it still bears weight. `tests/workbench.cpp` · path checks all 16 toe anchors, left/right clearance, mean track width and elbow/stifle spread. Width is measured across a paw pair in the current body frame throughout travel. The first three landings have separate depth offsets for the turns near the keyboard.
+
+`src/npr/rig.hpp` · Trunk takes the mean of the four tuck weights for the workbench and the drive weight for crawling. It narrows the X radius of each section from 10% at the pelvis to 14% at the shoulders at full weight. The spine centers, vertical radii and foot targets stay independent. `tests/workbench.cpp` · replay measures the lateral span of the deformed chest in body space before camera rotation. `tests/posture.cpp` · silhouette checks the crawl separately from prone and standing poses.
 
 The turntable crawl uses Animator::landing and drive instead. Keep the low pelvis clear of the lifted hock with the shared lift in LegIK::pelvisCap. Run posture for the lateral swing envelope, skinning for toe slip and ik for folded joint containment, including extreme inputs.
 

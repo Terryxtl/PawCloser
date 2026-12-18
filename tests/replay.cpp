@@ -132,6 +132,22 @@ void deskContacts() {
     CHECK(length(m.state().head-ledge.head)>4);
     for(int i=0;i<2;i++) CHECK(length(m.state().hands[i]-ledge.hands[i])<.02);
 }
+// Measure the drawn trunk without ears, tail or legs inflating the bounds.
+struct BodyBounds : Canvas {
+    double left=400,right=0;
+    void path(Points points,Ink,double) override {
+        for(auto point:points) {
+            double x=matrix(point).x;
+            left=std::min(left,x);
+            right=std::max(right,x);
+        }
+    }
+    void oval(Point,double,double,Ink) override {}
+    void clipShape(Points) override {}
+    void endShape() override {}
+    void clipBottom(double) override {}
+    void endClip() override {}
+};
 void fourPawWalk() {
     Motion m;
     m.beckon({.8,-.4});
@@ -148,6 +164,12 @@ void fourPawWalk() {
             bool straight=s.away==(returning?1.:0.);
             if(straight) {
                 ++samples;
+                BodyBounds bounds;
+                body(bounds,Coat::Tuxedo,s);
+                double width=bounds.right-bounds.left;
+                CHECK(returning ? width>=104 && width<=112 : width>=94 && width<=102);
+                double center=s.chest.x+(returning?s.spine.x:0);
+                CHECK(std::abs((bounds.left+bounds.right)*.5-center)<1);
                 // The far paws should pass behind the near pair, even
                 // when the direction of the walk is reversed.
                 for(int i=0;i<2;i++) {

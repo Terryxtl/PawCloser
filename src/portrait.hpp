@@ -36,14 +36,15 @@ inline void body(Canvas& c,Coat coat,const Pose& s) {
                  mix({97,72},{-2,41},walk),mix({75,belly},{-20,20},walk),
                  rump({0,belly},{39,39}),rump({-75,belly},{-8,44}),
                  rump({-96,73},{-54,50}),rump({-96,40},{-54,4})};
-    // End-on views foreshorten the spine. Round the silhouette over
-    // the shoulders on approach and over the haunches on the way back.
-    double cy=s.spine.y*s.away;
-    double rx=68+6*s.away,ry=58+6*s.away;
-    Points round={{-rx,cy},{-rx,cy-42},{-45,cy-ry},{-20,cy-ry},
-        {-10,cy-ry-2},{10,cy-ry-2},{20,cy-ry},{45,cy-ry},{rx,cy-42},{rx,cy},
-        {rx,cy+36},{43,cy+49},{0,cy+49},{-43,cy+49},{-rx,cy+36},{-rx,cy}};
-    auto knot=[&](int i) { return mix(pear.begin()[i],round.begin()[i],walk*(1-side)); };
+    // In an end view the trunk narrows into the leg roots. Follow the
+    // hips on the return pass and leave the full side profile at mid-turn.
+    Point center=s.spine*s.away;
+    double rx=49+5*s.away,ry=58+6*s.away;
+    double hem=32+5*s.away;
+    Points round={{-rx,0},{-rx,-39},{-.68*rx,-ry},{-18,-ry},
+        {-9,-ry-2},{9,-ry-2},{18,-ry},{.68*rx,-ry},{rx,-39},{rx,0},
+        {rx,31},{hem,46},{0,46},{-hem,46},{-rx,31},{-rx,0}};
+    auto knot=[&](int i) { return mix(pear.begin()[i],center+round.begin()[i],walk*(1-side)); };
     Points contour={knot(0),knot(1),knot(2),knot(3),knot(4),knot(5),knot(6),knot(7),
                     knot(8),knot(9),knot(10),knot(11),knot(12),knot(13),knot(14),knot(15)};
     c.shape(contour,light({-54,-7},{124,101},p.fur.top,p.fur.bottom),p.edge,.52);
