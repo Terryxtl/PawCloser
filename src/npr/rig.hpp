@@ -195,6 +195,8 @@ struct PosedLimb {
         joints[6]=ik.sole;
 
         shapeLeg(i<2);
+        // The per-paw tuck changes only in swing, preserving planted toes.
+        for(auto& row:rows) row.width*=1-.19f*pose.articulation[i].tuck;
         for(int j=1;j<8;j++) {
             auto& row=rows[j];
             float amount=load*std::sin(pi*j/8);

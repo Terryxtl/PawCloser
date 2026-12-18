@@ -126,18 +126,18 @@ class Motion {
     void footfalls(double t,double stride,const Stroke (&taps)[2],double look) {
         Footprint rear[2]={{{118,278},.52},{{282,278},.52}};
         Footprint front[2]={{{163,249},0},{{237,233},0}};
-        rear[1].step(t,1.00,1.18,{265,229},10);
-        rear[0].step(t,1.19,1.36,{135,229},10);
-        front[1].step(t,.90,1.09,{233,274},7);
-        front[0].step(t,1.10,1.32,{167,270},9);
-        // Hind paw leads. As its weight returns, the forepaw passes
-        // close to the centre line. All four pads settle at integer beats.
-        rear[0].step(stride,0,.55,{148,251},10);
-        front[0].step(stride,.43,1,{176,287},13);
-        rear[1].step(stride,1,1.55,{252,258},11);
-        front[1].step(stride,1.43,2,{225,305},14);
-        rear[0].step(stride,2,2.55,{149,267},9);
-        front[0].step(stride,2.43,3,{175,307},11);
+        rear[1].step(t,1.00,1.18,{224,229},10);
+        rear[0].step(t,1.19,1.36,{176,229},10);
+        front[1].step(t,.90,1.09,{218,274},7);
+        front[0].step(t,1.10,1.32,{182,270},9);
+        // Hind paw leads. Both pairs follow the same narrow lanes
+        // under the trunk. All four pads settle at integer beats.
+        rear[0].step(stride,0,.55,{178,251},10);
+        front[0].step(stride,.43,1,{183,287},13);
+        rear[1].step(stride,1,1.55,{223,258},11);
+        front[1].step(stride,1.43,2,{218,305},14);
+        rear[0].step(stride,2,2.55,{177,267},9);
+        front[0].step(stride,2.43,3,{181,307},11);
         rear[1].step(t,2.11,2.29,{259,344},10);
         rear[0].step(t,2.31,2.52,{141,344},10);
         front[0].step(t,2.10,2.38,{118,ledgeY(current)-16.2},27);
@@ -146,20 +146,20 @@ class Motion {
         if(pivot>0) {
             // Rear view has its own tracks. The nearer hind paws lead
             // the silhouette and the forepaws land further up the desk.
-            Footprint hind[2]={{{147,310},1},{{253,310},1}};
-            Footprint fore[2]={{{173,264},1},{{227,264},1}};
+            Footprint hind[2]={{{180,310},1},{{220,310},1}};
+            Footprint fore[2]={{{179,264},1},{{221,264},1}};
             double home=3-stride;
-            hind[1].step(home,0,.55,{244,285},10);
-            fore[1].step(home,.43,1,{224,241},10);
-            hind[0].step(home,1,1.55,{156,265},10);
-            fore[0].step(home,1.43,2,{176,217},11);
-            hind[1].step(home,2,2.55,{244,265},9);
-            fore[1].step(home,2.43,3,{224,217},9);
+            hind[1].step(home,0,.55,{218,285},10);
+            fore[1].step(home,.43,1,{220,241},10);
+            hind[0].step(home,1,1.55,{182,265},10);
+            fore[0].step(home,1.43,2,{181,217},11);
+            hind[1].step(home,2,2.55,{218,265},9);
+            fore[1].step(home,2.43,3,{219,217},9);
             // Step around the planted diagonal, then exchange support.
             // Each indexed pair stays in screen order throughout the turn.
             double y=245+43*ramp(t,1.37,2.10);
-            front[1].step(pivot,0,.23,{273,y-16},12);
-            rear[0].step(pivot,0,.23,{122,y+6},11);
+            front[1].step(pivot,0,.23,{263,y-16},12);
+            rear[0].step(pivot,0,.23,{131,y+6},11);
             front[0].step(pivot,.25,.49,{215,y+8},14);
             rear[1].step(pivot,.25,.49,{176,y-16},12);
             front[0].step(pivot,.51,.74,fore[0].at,14,fore[0].load);

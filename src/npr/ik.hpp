@@ -41,6 +41,9 @@ struct LegIK {
         float lift=std::min(18.f,std::max(clearance(p,2),clearance(p,3)));
         float tucked=ease((center.z-back+12)/58);
         float fold=ease((.48f-p.hip)/.48f);
+        // In the low crawl, leave space for the hock as the paw tucks
+        // under the pelvis. Keep both hip sockets at the same height.
+        center.y+=.24f*p.drive*lift;
         center.y+=(1-p.hip)*(11+15*tucked+fold*(7+15*tucked+1.43f*lift));
         center.z+=5-14*tucked;
         // Move towards the support midpoint only for the wide stance
@@ -63,10 +66,12 @@ struct LegIK {
     LegIK(const Posture& p,int i) {
         bool fore=i<2;
         float side=i%2?1.f:-1.f;
+        float tuck=p.articulation[i].tuck;
+        float gait=std::max(tuck,p.drive);
         float sway=p.balance+p.drive*2*std::sin(2*pi*p.phase);
         float ext=p.chest;
-        cap=fore?Vec{side*(30-8*ext)+sway,166-84*ext+94*p.shoulder,20+29*ext+.65f*p.lean}
-                :Vec{side*(42-21*ext)-sway,112-31*ext+90*p.hip,-25-53*ext-.32f*p.lean};
+        cap=fore?Vec{side*(30-8*ext-4*gait)+sway,166-84*ext+94*p.shoulder,20+29*ext+.65f*p.lean}
+                :Vec{side*(42-21*ext-2*gait)-sway,112-31*ext+90*p.hip,-25-53*ext-.32f*p.lean};
         float crouch=ease((125-cap.y)/43);
         if(fore) cap.y+=crouch*(12+.80f*std::min(clearance(p,i),18.f));
         else cap=pelvisCap(cap,p);
@@ -102,7 +107,9 @@ struct LegIK {
         float dy=origin.y-sole.y;
         float reach=farLimit+(fore?22.f:0.f);
         float width=std::sqrt(std::max(0.f,reach*reach-dy*dy));
-        sole.x=side*std::clamp(side*sole.x,18.f,side*origin.x+std::min(60.f,width));
+        // Only the workbench route plans staggered, yawed contacts.
+        // Its inside foot can approach the midline during a turn.
+        sole.x=side*std::clamp(side*sole.x,18.f-16*tuck,side*origin.x+std::min(60.f,width));
         float dx=sole.x-origin.x;
         float depth=std::sqrt(std::max(0.f,width*width-dx*dx));
         // Forepaws have less backward travel as the chest comes down.
@@ -119,7 +126,8 @@ struct LegIK {
         Vec error=sole+Vec{0,12*scale,0}-p.paw[i];
         limited=dot(error,error)>.000001f;
         wrist=sole+offset;
-        Vec pole{side*(fore?.07f:.18f),0,fore?-1.f:1.f};
+        // Fold mostly fore and aft once the paws travel under the trunk.
+        Vec pole{side*(fore?.07f:.18f)*(1-std::max(tuck,.55f*p.drive)),0,fore?-1.f:1.f};
         Vec outward=unit(pole-axis*dot(pole,axis));
         float along=(a*a-b*b+d*d)/(2*d);
         float height=std::sqrt(std::max(0.f,a*a-along*along));

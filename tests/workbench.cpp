@@ -102,24 +102,49 @@ static void replay(const Stage& stage) {
 
 static void path() {
     Scene last;
-    Vec previous[4]{};
-    float slip=0;
+    Vec previous[4]{},tips[4][4]{};
+    float slip=0,span[2]{};
+    int samples=0;
     for(int t=0;t<=Route::end*240;t++) {
         Scene scene;
         Route::sample(scene,t/240.f);
         auto& p=scene.pose;
+        Skeleton rig;
         for(int i=0;i<4;i++) {
-            LegIK leg(p,i);
+            PosedLimb limb(p,i,rig);
+            const auto& leg=limb.ik;
             check(!leg.limited,"unreachable step");
+            // Resizing a loaded pad can slide the toes even with a fixed sole.
+            for(int j=0;j<4;j++) {
+                Vec tip=scene.root.world(rig.joint[bones::toe(i,j)]);
+                if(t && clearance(p,i)==0 && clearance(last.pose,i)==0)
+                    check(distance(tip,tips[i][j])<.001f,"planted toe slid");
+                tips[i][j]=tip;
+            }
             Vec toe=scene.root.world(leg.sole+leg.frame.z*14);
             if(t && clearance(p,i)==0 && clearance(last.pose,i)==0)
                 slip=std::max(slip,distance(toe,previous[i]));
             previous[i]=toe;
         }
+        if(scene.depart==1 && scene.close==0) {
+            ++samples;
+            for(int i:{0,2}) {
+                auto left=rig.joint+bones::leg(i),right=rig.joint+bones::leg(i+1);
+                Vec gap=right[6]-left[6];
+                span[i/2]+=gap.x;
+                check(left[6].x<0 && right[6].x>0 && gap.x<61,"splayed or crossed paws");
+                // Pads are longer than they are wide. Staggering lets
+                // them pass closer together on the inside of a bend.
+                check(std::hypot(gap.x,.67f*gap.z)>28,"overlapping pad footprints");
+                check(right[2].x-left[2].x<55,"bowed elbows or stifles");
+            }
+        }
         if(scene.root.origin.z>=65 && scene.root.origin.z<=140)
             check(scene.root.origin.x<-150,"route crosses keyboard");
         last=scene;
     }
+    for(float width:span) check(width<41*samples,"wide average track");
+    std::printf("mean track width %.2f fore, %.2f hind\n",span[0]/samples,span[1]/samples);
     std::printf("maximum planted toe drift %.6f\n",slip);
     check(slip<.001f,"sliding support");
 }

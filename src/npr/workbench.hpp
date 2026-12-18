@@ -45,11 +45,10 @@ struct Scene {
 class Route {
     struct Mark {float x,z,yaw;};
     static constexpr Mark marks[]={
-        {0,0,0},{-12,-9,-.54f},{-44,-13,-1.03f},{-90,-12,-1.13f},
-        {-133,-2,-.87f},{-160,22,-.43f},{-169,63,0},
-        {-169,110,0},{-169,157,0},{-167,203,.10f},{-157,246,.45f},
-        {-130,281,.84f},{-91,305,.737f},{-44,326,.46f},
-        {-19,347,.164f},{0,360,0}
+        {0,0,0},{0,-24,-0.015f},{-7,-26,-0.712f},{-55,-9,-0.849f},
+        {-106,30,-0.834f},{-154,55,-0.785f},{-155,85,-0.132f},{-158,106,0.012f},
+        {-156,147,0.068f},{-140,171,0.426f},{-115,202,0.588f},{-70,251,0.616f},
+        {-24,296,0.576f},{-3,326,0.429f},{0,334,0.266f},{0,360,0}
     };
     static Placement mark(int k) {
         auto m=marks[std::clamp(k,0,segments)];
@@ -72,13 +71,19 @@ class Route {
         // Half-width at each landing. Open the outside track on a turn,
         // then narrow both tracks under the body on the straight.
         constexpr float widthAt[][count+1]={
-            {35,47,38,42,31,32,39,36,35},
-            {35,47,38,38,31,32,38,36,35},
-            {47,42,47,52,34,39,43,43,60},
-            {49,42,43,42,34,39,43,48,44}
+            {18,23,9,18,19,28,23,23,16},
+            {12,30,25,7,26,11,11,13,17},
+            {17,18,22,29,12,17,11,14,21},
+            {18,5,8,26,17,24,26,24,17}
+        };
+        // Shorten the stance at the two tight bends beside the keys.
+        // The inner paw can then pass the outer one without a wide sidestep.
+        constexpr float depthAt[][4]={
+            {48,30,52,32},{48,38,34,33},{-74,-59,-76,-59},{-74,-60,-78,-59}
         };
         float width=widthAt[i][landing];
-        return {i%2?width:-width,i<2?12.f:11.f,i<2?48.f:-74.f};
+        float depth=depthAt[i][landing<4?landing:0];
+        return {i%2?width:-width,i<2?12.f:11.f,depth};
     }
 public:
     static constexpr int count=8;
@@ -103,8 +108,10 @@ public:
         for(int i=0;i<4;i++) {
             Vec rest=stance(i,progress<1?0:count);
             auto& control=p.articulation[i];
+            control.tuck=1;
             if(progress<1) {
                 float step=ease((progress-.36f*(i%2))/.64f);
+                control.tuck=step;
                 Vec home=i<2?Vec{i?34.f:-34.f,44,89}:Posture{}.paw[i];
                 p.paw[i]=blend(home,rest,step);
                 p.paw[i].y+=(i<2?21:16)*4*step*(1-step);

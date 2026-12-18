@@ -91,18 +91,24 @@ inline void tail(Canvas& c,const Palette& p,const Pose& s) {
     c.path(white,paper());
     c.endShape();
 }
+// Foreshorten the same limb and mitten together. Undo the scale on
+// the local wrist vector so the planted pad stays on its footprint.
+inline double limbWidth(const Pose& s) {
+    return 1-.16*s.walking*(1-s.profile());
+}
 inline void foreleg(Canvas& c,const Palette& p,const Pose& s,int i) {
     const double side=2.*i-1;
     // Work in the shoulder's local space with +x pointing outwards.
     // The outside sweeps over the elbow, the inside folds towards the wrist.
     Point joint=s.chest+mix({side*(46+7*s.near),-50+10*s.near},
-                            {side*29,-8},s.walking);
-    auto basis=c.group(joint,0,side,1);
-    Point w=s.hands[i]-joint; w.x*=side;
+                            {side*(20+9*s.profile()),-8},s.walking);
+    double width=limbWidth(s);
+    auto basis=c.group(joint,0,side*width,1);
+    Point w=s.hands[i]-joint; w.x*=side/width;
     double lifted=std::clamp((106-w.y)/41.,0.,1.)*(1-s.near);
     double reach=std::max(0.,w.x-15)*(1-s.near);
     double ex=22+lifted*12+reach*.8,ey=w.y*.59;
-    ex+=(19+.42*w.x-side*s.profile()*(9+9*(1-s.foreLoad[i]))-ex)*s.walking;
+    ex+=(16+3*s.profile()+.55*w.x-side*s.profile()*(9+9*(1-s.foreLoad[i]))-ex)*s.walking;
     Point out=w+Point{16,6},in=w+Point{-17,5};
     Points sleeve={{-6,-12},{10,4},{ex+2,ey-24},{ex,ey},
         {ex-1,ey+22},w+Point{24,6},out,
@@ -134,19 +140,21 @@ inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
         for(int i=0;i<2;i++) foreleg(c,p,s,i);
         hands(c,coat,s);
     } else if(!back) tail(c,p,s);
+    double width=limbWidth(s);
     auto rearPaw=[&](int i) {
         c.shadow(s.feet[i]+Point{0,13},24,7,.12+.50*s.hindLoad[i]);
-        pawTip(c,p,s.feet[i],i?-.18:.18,.86,s.hindLoad[i]);
+        auto pad=c.group(s.feet[i],(i?-.18:.18)*(1-walk),width,1);
+        pawTip(c,p,{},0,.86,s.hindLoad[i]);
     };
     // Once the belly clears the seated paws, the hind legs pass behind
     // the torso as the cat turns and reaches for the screen.
     bool behind=walk>.33 || s.near>.5;
     for(int i=0;i<2;i++) {
         double side=2.*i-1;
-        Point hip=s.chest+s.spine+Point{side*(62-(17+19*s.profile())*s.walking),28-26*s.walking};
+        Point hip=s.chest+s.spine+Point{side*(62-(39-3*s.profile())*s.walking),28-26*s.walking};
         Point foot=s.feet[i]-hip;
-        foot.x*=side;
-        auto leg=c.group(hip,0,side,1);
+        foot.x*=side/width;
+        auto leg=c.group(hip,0,side*width,1);
         // A rear ankle breaks the line between the forward knee and paw.
         Point hock={foot.x-side*15*s.profile(),foot.y-31};
         Point outer=mix({34,29},hock+Point{20,-10},s.walking);
@@ -199,7 +207,8 @@ inline void hands(Canvas& c,Coat coat,const Pose& s) {
         double scale=1+.50*s.near-(.06+.31*s.near)*s.walking;
         double roll=side*(.17-.13*weight)+.0025*(h.x-s.chest.x-side*44)*(1-load);
         c.shadow(h+Point{0,scale*16},scale*26,scale*8,.10*(1-s.walking)+.37*weight);
-        auto mirror=c.group(h,roll,-side,1);
+        double width=limbWidth(s);
+        auto mirror=c.group(h,roll,-side*width,1);
         pawTip(c,palette(coat),{},0,scale,weight);
     }
 }

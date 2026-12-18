@@ -284,6 +284,7 @@ int main(){
         for(int i=0;i<4;i++){
             float floor=i<2?12.f:11.f;
             Vec foot=p.paw[i],old=last.paw[i],d=foot-old;
+            if(p.drive>.8f) check(std::abs(foot.x)<=21,"wide crawl track");
             if(foot.y==floor) {
                 ++grounded;
                 if(old.y==floor) check(std::abs(d.z+p.distance-last.distance)<.001 && d.x==0,"foot slip");

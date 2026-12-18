@@ -18,6 +18,7 @@ struct TailJoint {
 struct ToeControl {float curl=0,splay=0;};
 struct PawControl {
     float pitch=0,yaw=0,roll=0;
+    float tuck=0; // Blend to the narrow workbench stance during this paw's first swing.
     float anchorYaw=0; // World-space stance correction, independent of wrist flexion.
     float support=0; // Height of the current contact surface.
     float travel=0;  // Clearance needed over neighbouring keys.
@@ -77,7 +78,8 @@ class Animator {
             float span=std::sqrt(dot(to-from,to-from));
             float lift=arch*arch*(1.3f-.6f*t);
             p.y+=lift*std::min(17.f,.34f*span);
-            p.x+=lift*std::copysign(std::min(5.f,.08f*span),from.x);
+            float arc=std::abs(to.x)<=20?1.5f:5.f;
+            p.x+=lift*std::copysign(std::min(arc,.08f*span),from.x);
             return p;
         }
     };
@@ -117,7 +119,7 @@ class Animator {
         if(action==Action::Crawl){
             // Stagger the first four contacts before moving the pelvis.
             float z=(i<2?86.f:-86.f)+78*(onset[i]-.33f);
-            return i<2?Vec{side*30,12,z}:Vec{side*34,11,z};
+            return i<2?Vec{side*18,12,z}:Vec{side*19,11,z};
         }
         if(i<2) return {side*30,12,action==Action::Lie?133.f:63.f};
         return {side*34,11,action==Action::Lie?-39.f:-85.f};

@@ -148,6 +148,15 @@ void fourPawWalk() {
             bool straight=s.away==(returning?1.:0.);
             if(straight) {
                 ++samples;
+                // The far paws should pass behind the near pair, even
+                // when the direction of the walk is reversed.
+                for(int i=0;i<2;i++) {
+                    double sign=i?1.:-1.;
+                    double front=sign*(s.hands[i].x-200);
+                    double rear=sign*(s.feet[i].x-200);
+                    CHECK(front>=15 && front<=23 && rear>=16 && rear<=25);
+                    CHECK(std::abs(front-rear)<=7);
+                }
                 // Count unloads on the ground only. A same-side pair
                 // lifting together reads as a hop even if support is valid.
                 for(int i=0;i<2;i++) for(bool fore:{false,true}) {
