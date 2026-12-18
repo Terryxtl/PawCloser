@@ -12,7 +12,7 @@
 
 [三维转台与测试说明](docs/NPR.md) · [初版三档尺寸与壁纸](docs/art/npr-scales.webp)
 
-三维转台使用 [57 个控制点的程序化蒙皮](docs/NPR.md#skinning)。着地时白爪略微摊开，抬爪时脚下的影子随之变淡。
+三维转台使用 [69 个控制点和四肢逆向运动学](docs/NPR.md#skinning)。从侧面可以看到后膝向前弯、跗关节向后折。抬爪时脚趾收拢，落地时爪垫摊开。
 
 [25 秒 Windows 动作合集](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [重新录制](docs/PROTOTYPE.md#record) · [角色评审稿](docs/STUDY.md) · [三档桌面尺寸](docs/art/scales.svg) · [构建、操作与测试记录](docs/PROTOTYPE.md)
 
