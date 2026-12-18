@@ -40,29 +40,53 @@ struct Scene {
     float depart=0,close=0,grip=0;
 };
 
-// The two diagonal pairs exchange support halfway through a stride.
+// The route knots describe the spine. The paws use a separate four-beat clock.
 // Anchor each step in world space, including the heading of the planted pad.
 class Route {
     struct Mark {float x,z,yaw;};
     static constexpr Mark marks[]={
-        {0,0,0},{-12,-9,-.54f},{-44,-13,-1.03f},{-90,-12,-1.23f},
+        {0,0,0},{-12,-9,-.54f},{-44,-13,-1.03f},{-90,-12,-1.13f},
         {-133,-2,-.87f},{-160,22,-.43f},{-169,63,0},
         {-169,110,0},{-169,157,0},{-167,203,.10f},{-157,246,.45f},
-        {-130,281,.84f},{-91,305,1.03f},{-48,326,.88f},
-        {-15,347,.47f},{0,360,0}
+        {-130,281,.84f},{-91,305,.737f},{-44,326,.46f},
+        {-19,347,.164f},{0,360,0}
     };
     static Placement mark(int k) {
-        auto m=marks[std::clamp(k,0,count)];
+        auto m=marks[std::clamp(k,0,segments)];
         return {{m.x,0,m.z},m.yaw};
     }
-    static Vec stance(int i) {
-        float width=i<2?37.f:42.f;
+    static constexpr int segments=int(std::size(marks))-1;
+    // Cubic tangents keep the body moving across knots. Ease to rest
+    // only at the desk and rim, including on a backwards traversal.
+    static Placement track(float stride) {
+        float s=std::clamp(stride/count,0.f,1.f)*segments;
+        int k=std::min(int(s),segments-1);
+        float t=s-k,u=ease(t);
+        auto a=mark(k),b=mark(k+1),prev=mark(k-1),next=mark(k+2);
+        float l=k==0?0.f:.5f*t*(1-t)*(1-t);
+        float r=k+1==segments?0.f:-.5f*t*t*(1-t);
+        return {blend(a.origin,b.origin,u)+(b.origin-prev.origin)*l+(next.origin-a.origin)*r,
+                a.heading+(b.heading-a.heading)*u+(b.heading-prev.heading)*l+(next.heading-a.heading)*r};
+    }
+    static Vec stance(int i,int landing) {
+        // Half-width at each landing. Open the outside track on a turn,
+        // then narrow both tracks under the body on the straight.
+        constexpr float widthAt[][count+1]={
+            {35,47,38,42,31,32,39,36,35},
+            {35,47,38,38,31,32,38,36,35},
+            {47,42,47,52,34,39,43,43,60},
+            {49,42,43,42,34,39,43,48,44}
+        };
+        float width=widthAt[i][landing];
         return {i%2?width:-width,i<2?12.f:11.f,i<2?48.f:-74.f};
     }
 public:
-    static constexpr int count=int(std::size(marks))-1;
+    static constexpr int count=8;
     // One stride to stand and one to place both paws on the rim.
     static constexpr int end=count+2;
+    static float weightShift(float s) {
+        return s>0 && s<count?std::sin(2*pi*s):0.f;
+    }
     static void sample(Scene& scene,float progress) {
         auto& p=scene.pose;
         float rise=ease(progress),atEdge=ease(progress-count-1);
@@ -71,19 +95,13 @@ public:
         p.chest=p.head=p.reach=rise;
         p.shoulder=p.hip=.82f*rise-.12f*atEdge;
         float s=std::clamp(progress-1,0.f,float(count));
-        int k=std::min(int(s),count-1);
-        float t=s-k;
-        auto a=mark(k),b=mark(k+1);
-        // Ease the body less than the swing feet to carry momentum through a turn.
-        float u=.65f*t+.35f*ease(t);
-        if(k==0) u*=ease(t*2);
-        if(k==count-1) u=1-(1-u)*ease((1-t)*2);
-        scene.root={blend(a.origin,b.origin,u),a.heading+(b.heading-a.heading)*u};
-        float bounce=std::sin(2*pi*t);
-        p.breath-=1.65f*bounce*bounce;
-        p.yaw+=.22f*(b.heading-a.heading)*bounce*bounce;
+        scene.root=track(s);
+        float wave=weightShift(s);
+        p.balance=3.6f*wave;
+        p.breath-=.65f*wave*wave;
+        p.yaw+=.38f*(track(s+.20f).heading-scene.root.heading)*ease(s*3);
         for(int i=0;i<4;i++) {
-            Vec rest=stance(i);
+            Vec rest=stance(i,progress<1?0:count);
             auto& control=p.articulation[i];
             if(progress<1) {
                 float step=ease((progress-.36f*(i%2))/.64f);
@@ -97,13 +115,24 @@ public:
                 p.paw[i].y+=19*4*step*(1-step);
                 control.support=Bench::rim.y*step;
             } else {
-                float step=ease(2*t-((i==1 || i==2)?1:0));
+                // Hind left, fore left, hind right, fore right. Aim
+                // at the middle of the next support interval so a
+                // planted paw can stay fixed through a change of heading.
+                constexpr float onset[]={.22f,.72f,0,.50f};
+                constexpr float swingTime=.28f;
+                int cycle=std::min(int(s),count-1);
+                float start=cycle+onset[i];
+                float step=ease((s-start)/swingTime);
                 float swing=4*step*(1-step);
-                Vec goal=blend(a.world(rest),b.world(rest),step);
-                goal.y+=16*swing;
+                float mid=start+swingTime*.5f;
+                auto a=track(cycle==0?0:mid-.5f);
+                auto b=track(cycle==count-1?float(count):mid+.5f);
+                Vec goal=blend(a.world(stance(i,cycle)),b.world(stance(i,cycle+1)),step);
+                goal.y+=(i<2?12:10)*swing;
                 p.paw[i]=scene.root.local(goal);
-                control.anchorYaw=(step-u)*(b.heading-a.heading);
-                for(auto& toe:control.toe) toe.curl=.29f*swing;
+                control.anchorYaw=a.heading+(b.heading-a.heading)*step-scene.root.heading;
+                control.pitch=.32f*swing*(1-2*step);
+                for(auto& toe:control.toe) toe.curl=.25f*swing*(1-step);
             }
         }
     }
@@ -111,13 +140,14 @@ public:
 
 class Workbench {
     Motion signals;
+    Spring look,tail[6];
     static constexpr double dt=1./240;
     double carry=0,time=0,beat=0;
     bool typing=true;
     int routeTick=0,direction=0;
     float mousePhase=0;
-    // Keep an in-flight press through release, even on a mid-stroke call.
-    static constexpr int stride=44,stand=126,reach=90;
+    // 0.6 seconds from one paw contact to the next contact of that paw.
+    static constexpr int stride=144,stand=126,reach=90;
     static constexpr int finish=stand+stride*Route::count+reach;
     float progress() const {
         if(routeTick<stand) return float(routeTick)/stand;
@@ -133,6 +163,7 @@ class Workbench {
         signals.advance(dt);
         time+=dt;
         bool called=signals.approaching();
+        // Finish a key release even on a mid-stroke call.
         bool start=!routeTick && typing && !called && mousePhase==0;
         if(start || activeKey[0]>=0 || activeKey[1]>=0) {
             beat=std::fmod(beat+dt,Phrase::period);
@@ -150,6 +181,12 @@ class Workbench {
         }
         if(boundary()) direction=called && !striking && mousePhase==0 ? 1 : -1;
         routeTick=std::clamp(routeTick+direction,0,finish);
+        // Use the 3D route clock here. The 2D portrait pivots at other
+        // times and its projected head turn would snap the skull sideways.
+        look.follow(signals.state().gaze.x,12,dt);
+        double sweep=.10*std::sin(time*2.42)+.035*std::sin(time*4.13)
+                     -.085*Route::weightShift(progress()-1);
+        for(auto& joint:tail) sweep=joint.follow(sweep,21,dt);
     }
     void work(Scene& scene) const {
         auto& p=scene.pose;
@@ -184,7 +221,8 @@ class Workbench {
     }
 public:
     void aim(Point point) {signals.aim(point);}
-    void beckon(Point point) {signals.beckon(point);}
+    // Leave time to look around after the longer route around the keyboard.
+    void beckon(Point point) {signals.beckon(point,8.);}
     bool approaching() const {return signals.approaching();}
     void retreat() {signals.retreat();}
     void setTyping(bool value) {typing=value;signals.setTyping(value);}
@@ -198,14 +236,14 @@ public:
         p.blink=float(cue.blink);
         p.attention=float(cue.curiosity);
         p.ears={float(cue.ear),float(cue.ear)};
-        p.yaw=1.55f*float(cue.turn);
+        p.yaw=.38f*float(look.x);
         p.nod=.145f*float(cue.gaze.y);
         p.gazeX=float(cue.gaze.x);
         p.gazeY=float(cue.gaze.y);
         Route::sample(scene,progress());
         if(!routeTick) work(scene);
         for(int i=0;i<6;i++)
-            p.tail[i]={p.chest,p.hip,.013f*float(cue.tail[i*4/5]),.10f*std::sin(float(time)*3-.4f*i)};
+            p.tail[i]={p.chest,p.hip,float(tail[i].x),.10f*std::sin(float(time)*3-.4f*i)};
         return scene;
     }
 };

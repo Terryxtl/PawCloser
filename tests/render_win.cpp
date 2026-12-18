@@ -51,16 +51,16 @@ int main(int argc,char** argv){
             Motion m;
             m.beckon({-.5,-.4});
             Reel reel;
-            for(int frame=record?0:-1;frame<(record?Reel::frames:64);frame++){
+            for(int frame=record?0:-1;frame<(record?Reel::frames:80);frame++){
                 Pose pose;
                 if(record) pose=reel.next();
                 else if(frame<0) {
                     // A known front view for pixel probes of pupil masks and Esc.
                     pose.head={200,110}; pose.gaze={0,0};
                 } else {
-                    if(frame==31) m.retreat();
+                    if(frame==35) m.retreat();
                     pose=m.advance(.1);
-                    if(frame>30 ? (frame!=42 && frame!=63) : frame%3!=0) continue;
+                    if(frame>34 ? (frame!=50 && frame!=79) : frame%3!=0) continue;
                 }
                 dc->BeginDraw();
                 if(record) {
@@ -122,7 +122,7 @@ int main(int argc,char** argv){
                 unsigned area=desc.Width*desc.Height;
                 // Both amber eyes disappear during the rear-view walk and
                 // must be visible again once seated at the keyboard.
-                bool rear=frame==42;
+                bool rear=frame==50;
                 bool wrongView=rear ? (pose.away!=1 || amber>area/1600)
                                     : (pose.away!=0 || amber<area/600);
                 if(clear<area/5 || solid<area/6 || wrongView){

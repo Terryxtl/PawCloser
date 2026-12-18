@@ -124,11 +124,65 @@ static void path() {
     check(slip<.001f,"sliding support");
 }
 
+static void cadence() {
+    Workbench cat;
+    cat.beckon({0,0});
+    Scene prev;
+    int beats=0,last=0;
+    constexpr int order[]={2,0,3,1};
+    for(int tick=1;tick<=7*240;tick++) {
+        Scene s=cat.advance(1./240);
+        if(s.depart==1 && s.close==0 && prev.depart==1) {
+            int planted=0;
+            for(int i=0;i<4;i++) {
+                float lift=clearance(s.pose,i);
+                if(lift==0) ++planted;
+                check(lift<=12.001f,"excessive paw lift");
+                if(lift<=1 || clearance(prev.pose,i)>1) continue;
+                check(i==order[beats%4],"unexpected footfall order");
+                if(beats) check(tick-last>=30 && tick-last<=42,"uneven footfalls");
+                ++beats;
+                last=tick;
+            }
+            check(planted>=2,"lost support");
+        }
+        prev=s;
+    }
+    check(beats==4*Route::count && prev.close==1,"incomplete walk");
+}
+
+static void finishStride() {
+    Workbench walking,returning;
+    walking.beckon({0,0});
+    returning.beckon({0,0});
+    bool requested=false,grounded=false;
+    for(int tick=0;tick<3*240;tick++) {
+        auto a=walking.advance(1./240),b=returning.advance(1./240);
+        if(!requested && b.depart==1 && clearance(b.pose,2)>5) {
+            returning.retreat();
+            requested=true;
+        }
+        if(!requested) continue;
+        if(distance(a.root.origin,b.root.origin)>.001f) {
+            // The previous tick must have closed the whole stride.
+            check(grounded,"reversed with an airborne paw");
+            check(b.root.origin.x>a.root.origin.x,"wrong direction on return");
+            return;
+        }
+        grounded=true;
+        for(int i=0;i<4;i++) {
+            same(a.pose.paw[i],b.pose.paw[i],"step cut short");
+            if(clearance(b.pose,i)>0) grounded=false;
+        }
+    }
+    check(false,"did not reverse after stride");
+}
+
 static void interrupts(int hz) {
     Workbench cat;
     cat.beckon({.5,-.4});
     Scene s;
-    for(int i=0;i<5*hz;i++) {
+    for(int i=0;i<7*hz;i++) {
         s=cat.advance(1./hz);
         if(i<hz/6) check(s.depart==0,"abandoned key");
         if(s.depart>0) check(s.bench.press[0].drop==0,"abandoned rebound");
@@ -149,13 +203,15 @@ static void interrupts(int hz) {
     for(int i=0;i<hz/2;i++) s=cat.advance(1./hz);
     check(s.close==1,"lost second beckon");
     cat.retreat();
-    for(int i=0;i<5*hz;i++) s=cat.advance(1./hz);
+    for(int i=0;i<7*hz;i++) s=cat.advance(1./hz);
     check(s.depart==0,"stuck on return");
 }
 int main() {
     Stage stage;
     for(auto i:stage.batch.indices) check(i<stage.batch.vertices.size(),"invalid index");
     path();
+    cadence();
+    finishStride();
     replay(stage);
     for(int hz:{30,60,120,144,165,240}) interrupts(hz);
 }

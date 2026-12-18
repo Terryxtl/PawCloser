@@ -39,7 +39,7 @@ std::vector<Pose> replay(int hz) {
         }
         trace.push_back(m.advance(next-t)); t=next;
     }
-    CHECK(trace[23].near>.6 && trace[28].away>.3);
+    CHECK(trace[23].near>.45 && trace[28].away>.3);
     CHECK(trace[28].near==trace[29].near); // turn in place
     CHECK(trace[54].near>.99 && trace.back().near<.001);
     return trace;
@@ -69,7 +69,7 @@ void interruptions(){
     Motion a,b;
     a.beckon({1,0}); b.beckon({1,0});
     compare(a.advance(120),b.advance(.1));
-    for(int i=0;i<85;i++) a.advance(.1);
+    for(int i=0;i<95;i++) a.advance(.1);
     CHECK(!a.approaching() && a.state().near<.001);
     for(int i=0;i<10;i++) a.advance(.1);
     CHECK(a.state().away==0 && a.state().walking==0);
@@ -125,7 +125,7 @@ void deskContacts() {
     }
     CHECK(strikes[0]==4 && strikes[1]==4);
     m.beckon({.6,-.3});
-    for(int i=0;i<30;i++) m.advance(.1);
+    for(int i=0;i<35;i++) m.advance(.1);
     auto ledge=m.state();
     m.aim({-1,1});
     for(int i=0;i<10;i++) m.advance(.1);
@@ -137,16 +137,30 @@ void fourPawWalk() {
     m.beckon({.8,-.4});
     for(bool returning:{false,true}) {
         if(returning) m.retreat();
-        int samples=0,turns=0;
+        int samples=0,turns=0,lifts=0,lastLift=0;
         bool frontSwing[2]={},rearSwing[2]={};
-        for(int tick=0;tick<720;tick++) {
+        for(int tick=0;tick<1100;tick++) {
             auto prev=m.state();
             if(tick%53==0) m.aim({tick%2 ? 1. : -1.,.5});
             m.advance(1./240);
             const auto& s=m.state();
             if(s.walking<.999 || prev.walking<.999) continue;
             bool straight=s.away==(returning?1.:0.);
-            if(straight) samples++;
+            if(straight) {
+                ++samples;
+                // Count unloads on the ground only. A same-side pair
+                // lifting together reads as a hop even if support is valid.
+                for(int i=0;i<2;i++) for(bool fore:{false,true}) {
+                    double before=fore?prev.foreLoad[i]:prev.hindLoad[i];
+                    double now=fore?s.foreLoad[i]:s.hindLoad[i];
+                    if(before<.5 || now>=.5) continue;
+                    CHECK(i==((lifts/2+int(returning))%2));
+                    CHECK(fore==(lifts%2==1));
+                    if(lifts) CHECK(tick-lastLift>=40 && tick-lastLift<=65);
+                    lastLift=tick;
+                    ++lifts;
+                }
+            }
             if(s.away>0 && s.away<1) {
                 turns++;
                 CHECK(returning && std::abs(s.near-prev.near)<1e-8);
@@ -170,7 +184,7 @@ void fourPawWalk() {
             }
             CHECK(frontSupport && rearSupport);
         }
-        CHECK(samples>150 && (returning ? turns>300 : turns==0));
+        CHECK(lifts==6 && samples>300 && (returning ? turns>300 : turns==0));
         for(int i=0;i<2;i++) CHECK(frontSwing[i] && rearSwing[i]);
     }
 }
@@ -180,9 +194,9 @@ void redirectWalk() {
     for(int delay:{30,100,200,280,340,440,510}) {
         Motion m;
         m.beckon({0,0});
-        for(int i=0;i<30;i++) m.advance(.1);
+        for(int i=0;i<35;i++) m.advance(.1);
         m.retreat();
-        for(int i=0;i<delay+720;i++) {
+        for(int i=0;i<delay+840;i++) {
             if(i==delay) m.beckon({1,-1});
             auto prev=m.state();
             m.advance(1./240);
@@ -206,7 +220,7 @@ void approachPosture() {
         for(int i=0;i<tenths;i++) m.advance(.1);
         return m.state();
     };
-    auto onFloor=advanceTenths(21);
+    auto onFloor=advanceTenths(27);
     CHECK(onFloor.walking>.9 && onFloor.hands[0].y>290);
     auto first=advanceTenths(4);
     CHECK(std::abs(ledgeY(first)-first.hands[0].y-16.2)<.01);
@@ -214,14 +228,14 @@ void approachPosture() {
 
     // With the pointer still, the chin should clear the ledge, come
     // forward briefly, then rise again without displacing either palm.
-    auto planted=advanceTenths(1);
+    auto planted=advanceTenths(2);
     auto sniff=advanceTenths(7);
     auto upright=advanceTenths(7);
     CHECK(planted.near>.999 && upright.near>.999);
     CHECK(headScale(sniff)>headScale(planted)+.14);
     CHECK(sniff.head.y>upright.head.y+15);
     CHECK(ledgeY(upright)-upright.head.y-67*headScale(upright)>70);
-    m.aim({1,1});
+    m.beckon({1,1});
     auto down=advanceTenths(10);
     m.aim({-1,-1});
     auto up=advanceTenths(9);
@@ -245,11 +259,11 @@ void reelCoverage() {
             if(pose.blink>.92) blink=true;
         }
         if(i==704) CHECK(pose.near>.99 && reel.cat.approaching());
-        if(i==800) CHECK(pose.away==1 && pose.near<.6 && !reel.cat.approaching());
-        if(i==920) CHECK(pose.near<.001 && pose.away==0 && !reel.cat.approaching());
+        if(i==820) CHECK(pose.away==1 && pose.near<.6 && !reel.cat.approaching());
+        if(i==932) CHECK(pose.near<.001 && pose.away==0 && !reel.cat.approaching());
         if(i==1048) release=!reel.cat.approaching() && pose.near>.3 && pose.near<.85;
         if(i==1088) CHECK(reel.cat.approaching() && pose.away>.5 && pose.curiosity>.99);
-        if(i==1118) CHECK(reel.cat.approaching() && pose.away==0 && pose.near>.85);
+        if(i==1140) CHECK(reel.cat.approaching() && pose.away==0 && pose.near>.85);
         if(length(reel.window)>10) movingWindow=true;
     }
     CHECK(rest && blink && release && movingWindow && approaches==2);

@@ -29,6 +29,9 @@ struct Performance {
                           +1.12*ramp(t,10.63,11.74);
             cat.aim({x,y});
         }
+        // Continue tracking while the longer 3D walk is at the ledge.
+        if(t>=12 && t<14)
+            cat.aim({-.25+1.1*ramp(t,12,12.7)-1.55*ramp(t,12.9,13.9),.55-.9*ramp(t,12,13)});
         if(t>=19.45 && t<21.4)
             cat.aim({.72-1.38*ramp(t,19.45,20.2)+.71*ramp(t,20.38,21.24),
                      -.24-.52*ramp(t,19.45,20.2)+.96*ramp(t,20.38,21.24)});

@@ -27,7 +27,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         else if(step>=14) {
             if(step==15) {
                 desk.beckon({.3,-.45});
-                for(int i=0;i<270;i++) desk.advance(1./60);
+                for(int i=0;i<390;i++) desk.advance(1./60);
             }
             renderer.draw(0.f,desk.advance(.04));
         } else {

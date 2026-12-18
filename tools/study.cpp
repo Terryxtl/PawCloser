@@ -34,12 +34,12 @@ int main(){
         label(c,110+i*300,714,views[i]);
     }
     label(c,42,790,"Beckon    /    key press to contact",22);
-    const char* beats[]={"0.0 s    Type","0.4 s    Listen","1.0 s    Tilt","1.7 s    Step","2.6 s    Reach"};
+    const char* beats[]={"0.0 s    Type","0.4 s    Listen","1.0 s    Tilt","1.7 s    Step","3.3 s    Reach"};
     for(int i=0;i<5;i++){
         auto cell=c.group({240.*i,840},0,.60,.60);
         Motion m;
         m.beckon({.25,-.73});
-        int frames[]={0,24,60,102,156};
+        int frames[]={0,24,60,102,198};
         for(int j=0;j<frames[i];j++) m.advance(1./60);
         auto s=m.state();
         c.out<<"<svg x='"<<i*240<<"' y='840' width='240' height='204' viewBox='"<<i*240<<" 840 240 204'>";
