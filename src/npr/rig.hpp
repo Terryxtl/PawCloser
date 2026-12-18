@@ -29,17 +29,18 @@ struct Trunk {
         front=turn({0,0,1});
         for(int i=0;i<=torsoRows;i++){
             auto a=seated[i],b=extended[i];
+            float station=spineStation[i];
             float w=a.width+(b.width-a.width)*ext;
             float depth=((a.front-a.back)*(1-ext)+(b.back-b.front)*ext)*.5f;
             Vec base={0,a.along,(a.back+a.front)*.5f};
             Vec low={0,(b.front+b.back)*.5f,b.along};
             Vec center=blend(base,low,ext);
             // The upper spine follows the head, while the pelvis leads the fold.
-            float shoulder=ease((i-6)/11.f);
+            float shoulder=ease((station-6)/11.f);
             float lift=hip+(chest-hip)*shoulder;
             center.z+=lean*(shoulder-.32f);
             center.y+=90*lift+(68-56*shoulder)*ext*(1-ext)+bob*.45f;
-            center.x=sway*(i*.1f-1);
+            center.x=sway*(station*.1f-1);
             rows[i]={center,{w,0,0},turn({0,0,depth})};
         }
     }
@@ -128,7 +129,7 @@ struct TailBend {
         // Parallel transport avoids a twist where the tip turns back.
         Vec axis=unit(Vec{-ext,0,1-ext});
         for(int i=0;i<=tailRows;i++){
-            float t=float(i)/tailRows;
+            float t=tailStation(float(i)/tailRows);
             Vec tangent=unit(spline(t+.001f)-spline(t-.001f));
             Vec x=unit(cross(tangent,axis));
             axis=cross(x,tangent);
@@ -177,14 +178,13 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
         }
         out[i]={p,{}};
     }
-    // Rebuild area-weighted normals for the bent sections and nonuniform
+    // Rebuild smooth normals for the bent sections and nonuniform
     // torso stretch. Reuse the immutable topology and the caller's storage.
     for(size_t j=0;j<mesh.indices.size();j+=3) {
         auto& a=out[mesh.indices[j]];
         auto& b=out[mesh.indices[j+1]];
         auto& c=out[mesh.indices[j+2]];
-        Vec n=cross(b.p-a.p,c.p-a.p);
-        a.n=a.n+n;b.n=b.n+n;c.n=c.n+n;
+        addNormals(a,b,c);
     }
     for(size_t i=0;i<out.size();++i) {
         auto& v=out[i];
