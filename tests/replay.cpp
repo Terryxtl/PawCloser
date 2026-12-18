@@ -9,9 +9,12 @@ using namespace paw;
 
 void compare(const Pose& a,const Pose& b){
     CHECK(length(a.head-b.head)<1e-7 && length(a.chest-b.chest)<1e-7);
+    CHECK(length(a.spine-b.spine)<1e-7 && std::abs(a.walking-b.walking)<1e-7);
     CHECK(std::abs(a.probe-b.probe)<1e-7);
     CHECK(length(a.gaze-b.gaze)<1e-7 && std::abs(a.tilt-b.tilt)<1e-7);
     for(int j=0;j<2;j++){
+        CHECK(std::abs(a.foreLoad[j]-b.foreLoad[j])<1e-7);
+        CHECK(std::abs(a.hindLoad[j]-b.hindLoad[j])<1e-7);
         CHECK(length(a.hands[j]-b.hands[j])<1e-7);
         CHECK(length(a.feet[j]-b.feet[j])<1e-7);
     }
@@ -125,6 +128,39 @@ void deskContacts() {
     CHECK(length(m.state().head-ledge.head)>4);
     for(int i=0;i<2;i++) CHECK(length(m.state().hands[i]-ledge.hands[i])<.02);
 }
+void fourPawWalk() {
+    Motion m;
+    m.beckon({.8,-.4});
+    for(bool returning:{false,true}) {
+        if(returning) m.retreat();
+        int samples=0;
+        bool frontSwing[2]={},rearSwing[2]={};
+        for(int tick=0;tick<720;tick++) {
+            auto prev=m.state();
+            if(tick%53==0) m.aim({tick%2 ? 1. : -1.,.5});
+            m.advance(1./240);
+            const auto& s=m.state();
+            if(s.walking<.999 || prev.walking<.999) continue;
+            samples++;
+            // The rump trails the shoulders. At least one forepaw and
+            // one hind paw must actually stay fixed through each tick.
+            CHECK(s.spine.x< -60 && std::abs(s.spine.y)<35);
+            CHECK(s.head.y>s.chest.y-50);
+            bool frontSupport=false,rearSupport=false;
+            for(int i=0;i<2;i++) {
+                double front=length(s.hands[i]-prev.hands[i]);
+                double rear=length(s.feet[i]-prev.feet[i]);
+                if(s.foreLoad[i]==1 && front<1e-8) frontSupport=true;
+                if(s.hindLoad[i]==1 && rear<1e-8) rearSupport=true;
+                if(s.foreLoad[i]<.2 && front>.1) frontSwing[i]=true;
+                if(s.hindLoad[i]<.2 && rear>.1) rearSwing[i]=true;
+            }
+            CHECK(frontSupport && rearSupport);
+        }
+        CHECK(samples>85);
+        for(int i=0;i<2;i++) CHECK(frontSwing[i] && rearSwing[i]);
+    }
+}
 void approachPosture() {
     Motion m;
     m.beckon({0,0});
@@ -132,21 +168,17 @@ void approachPosture() {
         for(int i=0;i<tenths;i++) m.advance(.1);
         return m.state();
     };
-    auto crouch=advanceTenths(12);
-    auto reach=advanceTenths(4);
-    CHECK(reach.chest.y<crouch.chest.y-8);
-    CHECK(reach.hands[0].y-reach.chest.y>70);
-    auto other=advanceTenths(2);
-    CHECK(other.hands[1].y-other.hands[0].y>20);
+    auto onFloor=advanceTenths(21);
+    CHECK(onFloor.walking>.9 && onFloor.hands[0].y>290);
     auto first=advanceTenths(4);
-    CHECK(std::abs(ledgeY(first)-first.hands[0].y-16)<1);
-    CHECK(first.hands[0].y-first.hands[1].y>20);
+    CHECK(std::abs(ledgeY(first)-first.hands[0].y-16.2)<.01);
+    CHECK(first.foreLoad[0]==1 && first.foreLoad[1]<.5);
 
     // With the pointer still, the chin should clear the ledge, come
     // forward briefly, then rise again without displacing either palm.
-    auto planted=advanceTenths(4);
-    auto sniff=advanceTenths(5);
-    auto upright=advanceTenths(8);
+    auto planted=advanceTenths(1);
+    auto sniff=advanceTenths(7);
+    auto upright=advanceTenths(7);
     CHECK(planted.near>.999 && upright.near>.999);
     CHECK(headScale(sniff)>headScale(planted)+.14);
     CHECK(sniff.head.y>upright.head.y+15);
@@ -184,6 +216,7 @@ void reelCoverage() {
     CHECK(length(reel.window)<.01 && last<.001 && !reel.cat.approaching());
 }
 int main(){
+    fourPawWalk();
     approachPosture();
     reelCoverage();
     deskContacts();

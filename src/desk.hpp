@@ -129,7 +129,7 @@ inline void desk(Canvas& c,const Pose& s) {
 inline double deskOffset(const Pose& s) {
     // Keep the front edge below the toes, even on a mid-stride reversal.
     // Clear the mouse as the outside hind paw steps wide.
-    double travel=119*s.near+80*s.near*(1-s.near);
+    double travel=119*s.near+65*s.walking;
     return std::max({travel,s.feet[0].y-281,s.feet[1].y-281});
 }
 inline void scene(Canvas& c,const Pose& s,Coat coat=Coat::Tuxedo) {

@@ -17,21 +17,33 @@ inline void pawTip(Canvas& c,const Palette& p,Point at,double angle,double scale
 }
 inline void body(Canvas& c,Coat coat,const Pose& s) {
     auto p=palette(coat);
-    auto g=c.group(s.chest,0,1+.24*s.near,1+s.breath*.021);
+    const double walk=s.walking;
+    double width=1+.24*s.near*(1-walk);
+    auto g=c.group(s.chest,0,width,1+s.breath*.021);
     // Follow the longer hind leg through weight transfer without moving
     // the planted foot or stretching the shoulders.
     double reach=std::clamp(std::max(s.feet[0].y,s.feet[1].y)-s.chest.y-76.,0.,42.);
     double belly=74+.68*reach;
-    Points pear={{-96,40},{-98,1},{-69,-11},{-53,-58},{-39,-85},{35,-86},{53,-60},
-                 {66,-22},{95,2},{96,39},{97,72},{75,belly},{0,belly},
-                 {-75,belly},{-96,73},{-96,40}};
+    // Open the seated silhouette along the projected spine. Keep the
+    // croup over the rear legs and the brisket behind the forelegs.
+    auto rump=[&](Point rest,Point offset) { return mix(rest,offset,walk)+s.spine; };
+    Points pear={rump({-96,40},{-54,4}),rump({-98,1},{-54,-41}),
+                 rump({-69,-11},{-18,-64}),rump({-53,-58},{20,-61}),
+                 mix({-39,-85},{-48,-77},walk),mix({35,-86},{34,-70},walk),
+                 mix({53,-60},{50,-28},walk),mix({66,-22},{62,4},walk),
+                 mix({95,2},{44,33},walk),mix({96,39},{18,37},walk),
+                 mix({97,72},{-2,41},walk),mix({75,belly},{-20,20},walk),
+                 rump({0,belly},{39,39}),rump({-75,belly},{-8,44}),
+                 rump({-96,73},{-54,50}),rump({-96,40},{-54,4})};
     c.shape(pear,light({-54,-7},{124,101},p.fur.top,p.fur.bottom),p.edge,.52);
     c.path(pear,paper());
 }
 inline void collar(Canvas& c,Coat coat,const Pose& s) {
     auto p=palette(coat);
-    auto g=c.group(s.chest,0,1+.24*s.near,1+s.breath*.021);
-    auto bib=c.group({s.turn*25,10*s.near*s.near},0,(1-.57*std::abs(s.turn))*(1+.38*s.near),1+.72*s.near);
+    auto g=c.group(s.chest,0,1+.24*s.near*(1-s.walking),1+s.breath*.021);
+    double drop=10*s.near*s.near+14*s.walking;
+    auto bib=c.group({s.turn*25+10*s.walking,drop},0,
+                     (1-.57*std::abs(s.turn))*(1+.38*s.near),1+.72*s.near);
     // The bib wraps under the jaw. An off-centre point and small tufts break
     // the symmetry at the edge where the chest fur changes direction.
     Points bibShape={{-50,-59},{-45,-38},{-31,-22},{-16,-7},
@@ -41,11 +53,12 @@ inline void collar(Canvas& c,Coat coat,const Pose& s) {
             {46,-41},{48,-53},{46,-60},{28,-63},{-25,-66},{-50,-59}};
     c.path(bibShape,Ink{p.bib.bottom,p.bib.top});
     c.path(bibShape,paper());
-    double chin=(s.head.y-s.chest.y-10*s.near*s.near+65*headScale(s))/(1+.72*s.near);
+    double chin=(s.head.y-s.chest.y-drop+65*headScale(s))/(1+.72*s.near);
     c.path(bibShape,shade({s.head.x-s.chest.x,chin-3},{69,23},.38,0x633d31));
 }
 inline void tail(Canvas& c,const Palette& p,const Pose& s) {
-    auto root=c.group(s.chest+Point{-80+87*s.near,70-22*s.near},-.02);
+    Point base=mix({-80+87*s.near,70-22*s.near},{-24,-6},s.walking);
+    auto root=c.group(s.chest+s.spine+base,-.02+.29*s.walking,1-.14*s.walking,1);
     const Point bend{s.tail[1]*.65,s.tail[2]*.24};
     const Point tip{s.tail[4],s.tail[4]*.45};
     Points plume={{8,0},{-26,1},bend+Point{-72,-17},bend+Point{-79,-57},
@@ -71,12 +84,14 @@ inline void foreleg(Canvas& c,const Palette& p,const Pose& s,int i) {
     const double side=2.*i-1;
     // Work in the shoulder's local space with +x pointing outwards.
     // The outside sweeps over the elbow, the inside folds towards the wrist.
-    Point joint=s.chest+Point{side*(46+7*s.near),-50+10*s.near};
+    Point joint=s.chest+mix({side*(46+7*s.near),-50+10*s.near},
+                            {side*29,-8},s.walking);
     auto basis=c.group(joint,0,side,1);
     Point w=s.hands[i]-joint; w.x*=side;
     double lifted=std::clamp((106-w.y)/41.,0.,1.)*(1-s.near);
     double reach=std::max(0.,w.x-15)*(1-s.near);
     double ex=22+lifted*12+reach*.8,ey=w.y*.59;
+    ex+=(19+.42*w.x-side*(9+9*(1-s.foreLoad[i]))-ex)*s.walking;
     Point out=w+Point{16,6},in=w+Point{-17,5};
     Points sleeve={{-6,-12},{10,4},{ex+2,ey-24},{ex,ey},
         {ex-1,ey+22},w+Point{24,6},out,
@@ -96,30 +111,42 @@ inline void foreleg(Canvas& c,const Palette& p,const Pose& s,int i) {
 }
 inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     auto p=palette(coat);
+    double walk=s.walking;
     double floor=290+98*s.near;
-    c.shadow({s.chest.x-15,floor},133,12,.31);
-    c.shadow({s.chest.x-8,floor-1},98,6,.27);
+    Point shadow=mix({s.chest.x-15,floor},{s.chest.x+s.spine.x*.5,s.chest.y+97},walk);
+    c.shadow(shadow,133,12+19*walk,.31-.13*walk);
+    c.shadow(shadow+Point{7,-1},98,6,.27*(1-walk));
     if(!back) tail(c,p,s);
+    auto rearPaw=[&](int i) {
+        c.shadow(s.feet[i]+Point{0,13},24,7,.12+.50*s.hindLoad[i]);
+        pawTip(c,p,s.feet[i],i?-.18:.18,.86,s.hindLoad[i]);
+    };
+    // Once the belly clears the seated paws, the hind legs pass behind
+    // the torso as the cat turns and reaches for the screen.
+    bool behind=walk>.33 || s.near>.5;
     for(int i=0;i<2;i++) {
         double side=2.*i-1;
-        Point hip=s.chest+Point{side*62,28};
+        Point hip=s.chest+s.spine+Point{side*(62-36*s.walking),28-26*s.walking};
         Point foot=s.feet[i]-hip;
         foot.x*=side;
         auto leg=c.group(hip,0,side,1);
+        // A rear ankle breaks the line between the forward knee and paw.
+        Point hock={foot.x-side*15,foot.y-31};
+        Point outer=mix({34,29},hock+Point{20,-10},s.walking);
+        Point inner=mix({-31,39},hock+Point{-18,-8},s.walking);
         Points haunch={{-26,-3},{-8,-18},{17,-10},{23,6},
-            {34,29},foot+Point{16,-22},foot+Point{15,-2},
+            outer,foot+Point{16,-22},foot+Point{15,-2},
             foot+Point{9,7},foot+Point{-9,7},foot+Point{-15,-1},
-            foot+Point{-20,-23},{-31,39},{-26,-3}};
+            foot+Point{-20,-23},inner,{-26,-3}};
         c.path(haunch,light({8,10},{55,78},p.fur.top,p.fur.bottom));
         c.path(haunch,paper());
     }
+    if(behind) for(int i=0;i<2;i++) rearPaw(i);
     body(c,coat,s);
     for(int i=0;i<2;i++) {
-        double side=2.*i-1;
-        c.shadow(s.feet[i]+Point{0,13},24,7,.38);
-        pawTip(c,p,s.feet[i],-.18*side,.86,.52);
+        if(!behind) rearPaw(i);
         if(back) continue;
-        c.shadow(s.hands[i]+Point{3,9},30,25,.51,0x120c0c);
+        c.shadow(s.hands[i]+Point{3,9},30,25,.51*(1-walk),0x120c0c);
         foreleg(c,p,s,i);
     }
     if(!back) collar(c,coat,s);
@@ -133,13 +160,12 @@ inline void hands(Canvas& c,Coat coat,const Pose& s) {
     for(int i=0;i<2;i++) {
         auto h=s.hands[i];
         double side=i?1.:-1.;
-        // Only the palm that has reached the edge takes weight. Keep
-        // its rotation independent of the shoulders once it is planted.
-        double load=std::clamp((s.near-(.85+.08*side))/.06,0.,1.);
+        // Ground and rim contacts both lock the palm against shoulder roll.
+        double load=s.foreLoad[i];
         double weight=std::max(s.contact[i],load);
-        double scale=1+.50*s.near;
+        double scale=1+.50*s.near-(.06+.31*s.near)*s.walking;
         double roll=side*(.17-.13*weight)+.0025*(h.x-s.chest.x-side*44)*(1-load);
-        c.shadow(h+Point{0,scale*16},scale*26,scale*8,.1+.37*weight);
+        c.shadow(h+Point{0,scale*16},scale*26,scale*8,.10*(1-s.walking)+.37*weight);
         auto mirror=c.group(h,roll,-side,1);
         pawTip(c,palette(coat),{},0,scale,weight);
     }
