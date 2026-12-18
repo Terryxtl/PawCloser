@@ -243,47 +243,77 @@ class Sculpt {
             return {path(t)+(x*s+z*c)*r,t,c};
         });
     }
+    // Horizontal skull sections. Keep the crown broad, round out the cheeks
+    // below the eyes and bring the narrower chin forward under the muzzle.
+    struct SkullSection {
+        float width,depth,center;
+        explicit SkullSection(float y) {
+            float h=(y-201)/75;
+            float r=std::sqrt(std::max(0.f,1-h*h));
+            float jaw=std::max(0.f,-h);
+            float cheek=std::exp(-10*(h+.23f)*(h+.23f));
+            width=r*(86+4*cheek+7*h*h-6*jaw*jaw);
+            depth=r*(77-8*jaw);
+            center=21+26*jaw*jaw;
+        }
+    };
+    // Share the front profile with the corneas so their rims follow the
+    // curvature of the skull, including the outer corners in three-quarter view.
+    static float relief(float x,float y,float c) {
+        auto bulge=[](float a,float b){return std::exp(-a*a-b*b);};
+        float bridge=bulge(x/15,(y-173)/19);
+        float pads=bulge((x-11)/14,(y-161)/15)+bulge((x+11)/14,(y-161)/15);
+        float sockets=bulge((std::abs(x)-37)/24,(y-201)/20);
+        return (11*bridge+13*pads-5*sockets)*std::max(0.f,c);
+    }
+    static float front(float x,float y) {
+        SkullSection k(y);
+        float s=x/k.width;
+        float c=std::sqrt(std::max(0.f,1-s*s));
+        return k.center+k.depth*c+relief(x,y,c);
+    }
     void face() {
         sweep(Head,56,32,[](float t,float s,float c)->Sample {
-            Vec q=sphere(t,s,c);
-            float cheek=1-.15f*q.y;
-            float snout=std::exp(-11*(q.y+.47f)*(q.y+.47f)-13*q.x*q.x);
-            return {{91*q.x*cheek,201+75*q.y,21+q.z*(73*cheek+13*snout*std::max(0.f,c))}};
+            float y=201-75*std::cos(pi*t);
+            SkullSection k(y);
+            float x=k.width*s;
+            // Lift the chin smoothly below the mouth, leaving the muzzle in place.
+            float chin=std::max(0.f,(159-y)/33);
+            float lift=8*chin*chin*(2.2f-1.2f*chin);
+            return {{x,y+lift,k.center+k.depth*c+relief(x,y,c)}};
         });
         for(float side:{-1.f,1.f}){
             sweep(Ear,24,16,[=](float t,float s,float c)->Sample{
-                // Concentrate rings at the tip and round the abrupt
-                // change from the flared base to the taper.
+                // A swept outer rim around a shallow, forward-facing ear bowl.
                 t=.5f*(1-std::cos(pi*t));
                 t+=.55f*t*t*(1-t);
-                float flare=t*3.6f;
-                constexpr float softness=.3f;
-                float blend=std::max(0.f,softness-std::abs(flare-1));
-                float base=std::min(flare,1.f)-blend*blend/(4*softness);
-                float r=std::sqrt((1-t)*base)*(1-.26f*t);
-                float x=side*(42+34*t+8*t*(1-t));
-                return {{x+45*s*r,207+95*t,8+34*c*r-4*t},
+                float r=std::sqrt(4*t*(1-t))*(1-.64f*t);
+                float x=side*(39+30*t+6*t*(1-t));
+                float bowl=std::max(0.f,c);
+                // Ease the hollow and twist out before the rounded tip.
+                float fade=1-t*t*t*t;
+                return {{x+49*s*r,205+97*t,
+                         10-15*t+r*(34*c-fade*(16*bowl*bowl*bowl+15*s*side))},
                         s*side,c};
             });
-            // A tilted gold cornea seated in the cheek. Both pupil and
-            // highlights use local coordinates, never a camera-facing quad.
             sweep(Eye,32,16,[=](float t,float s,float c)->Sample{
                 Vec q=sphere(t,s,c);
-                return {{side*38+25*q.x+side*5*q.z,
-                         198+24*q.y+side*3*q.x,
-                         85-11*side*q.x+q.y+11*q.z},side*q.x,q.y};
+                float x=side*37+25*q.x;
+                float y=201+23*q.y+side*3*q.x;
+                return {{x,y,front(x,y)+8*q.z-1.6f},side*q.x,q.y};
             });
             for(float row:{0.f,1.f}) {
                 stroke(Whisker,6,12,{0,0,1},[=](float t)->Vec{
-                    return {side*(50+62*t-5*row*t),
-                            166-7*row+(23-9*row)*t-(17+3*row)*t*t,
-                            75+29*t-13*t*t};
-                },[](float t){return .83f*(1-.62f*t);});
+                    return {side*(31+84*t-6*row*t),
+                            165-8*row+(43-21*row)*t-(30+4*row)*t*t,
+                            76+50*t-27*t*t};
+                },[](float t){return 1.05f*(1-.75f*t);});
             }
         }
-        sweep(Nose,16,8,[](float t,float s,float c)->Sample{
+        const float noseDepth=front(0,173)+.4f;
+        sweep(Nose,16,8,[=](float t,float s,float c)->Sample{
             Vec q=sphere(t,s,c);
-            return {{7.4f*q.x*(1+.45f*q.y),161+5.3f*q.y,96+4*q.z},q.x,q.y};
+            return {{7.4f*q.x*(1+.62f*q.y),173+5*q.y,noseDepth+4.6f*q.z},q.x,q.y};
         });
     }
     void body() {
