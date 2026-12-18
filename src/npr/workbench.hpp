@@ -50,18 +50,25 @@ class Route {
         {-156,147,0.068f},{-140,171,0.426f},{-115,202,0.588f},{-70,251,0.616f},
         {-24,296,0.576f},{-3,326,0.429f},{0,334,0.266f},{0,360,0}
     };
-    static Placement mark(int k) {
-        auto m=marks[std::clamp(k,0,segments)];
-        return {{m.x,0,m.z},m.yaw};
-    }
-    static constexpr int segments=int(std::size(marks))-1;
+    // From the rim towards the desk. One knot per return stride.
+    static constexpr Mark home[]={
+        {-8,335,-2.61f},{-43,272,-2.48f},{-125,197,-2.56f},{-164,132,-3.03f},
+        {-164,51,-3.45f},{-104,-7,-4.02f},{-28,-32,-4.48f},{-12,-32,-4.70f}
+    };
     // Cubic tangents keep the body moving across knots. Ease to rest
-    // only at the desk and rim, including on a backwards traversal.
-    static Placement track(float stride) {
+    // only at the desk and rim.
+    static Placement track(float stride,bool returning=false) {
         // Keep the tight turns by the keys. Cover one extra stride of
         // path in the two slower stretches, leaving the long diagonal alone.
         float distance=stride+.4f*ease(stride-3)+.6f*ease(stride-6);
-        float s=std::clamp(distance/(count+1),0.f,1.f)*segments;
+        int segments=returning?count:int(std::size(marks))-1;
+        float s=returning?std::clamp(stride,0.f,float(count)):
+                          std::clamp(distance/(count+1),0.f,1.f)*segments;
+        auto mark=[&](int index) {
+            int j=std::clamp(index,0,segments);
+            auto m=returning?home[j]:marks[j];
+            return Placement{{m.x,0,m.z},m.yaw};
+        };
         int k=std::min(int(s),segments-1);
         float t=s-k,u=ease(t);
         auto a=mark(k),b=mark(k+1),prev=mark(k-1),next=mark(k+2);
@@ -70,7 +77,22 @@ class Route {
         return {blend(a.origin,b.origin,u)+(b.origin-prev.origin)*l+(next.origin-a.origin)*r,
                 a.heading+(b.heading-a.heading)*u+(b.heading-prev.heading)*l+(next.heading-a.heading)*r};
     }
-    static Vec stance(int i,int landing) {
+    static Vec stance(int i,int landing,bool returning=false) {
+        if(returning) {
+            constexpr float width[][count+1]={
+                {18,18,19,18,24,17,18,18},
+                {18,20,18,19,20,23,18,18},
+                {18,20,18,17,20,18,18,18},
+                {18,19,23,20,22,18,22,18},
+            };
+            constexpr float depth[][count+1]={
+                {48,48,48,48,44,32,48,48},
+                {48,48,48,48,34,48,48,48},
+                {-74,-72,-72,-56,-68,-74,-74,-74},
+                {-74,-74,-66,-68,-74,-74,-74,-74},
+            };
+            return {(i%2?1.f:-1.f)*width[i][landing],i<2?12.f:11.f,depth[i][landing]};
+        }
         // Half-width at each landing. Open the outside track on a turn,
         // then narrow both tracks under the body on the straight.
         constexpr float widthAt[][count+1]={
@@ -88,14 +110,105 @@ class Route {
         float depth=depthAt[i][landing<4?landing:0];
         return {i%2?width:-width,i<2?12.f:11.f,depth};
     }
+    struct Print { Vec point; float yaw; };
+    struct Step {
+        float lift,duration;
+        explicit Step(int i) {
+            auto timing=i<2?foreStep:hindStep;
+            lift=.5f*(i%2+float(timing.lift));
+            duration=.5f*float(timing.land-timing.lift);
+        }
+        float support(int landing) const {return landing+lift+.5f*(duration-1);}
+    };
+    // Aim at the midpoint of the next support interval except at rest.
+    static Print footprint(int i,int landing,bool returning) {
+        float t=landing==0 || landing==count?float(landing):Step(i).support(landing);
+        auto root=track(t,returning);
+        return {root.world(stance(i,landing,returning)),root.heading};
+    }
+    static float lookAhead(float s,bool returning) {
+        return .38f*(track(s+.20f,returning).heading-track(s,returning).heading)*ease(s*3);
+    }
+    static void place(Scene& scene,int i,float phase,Print a,Print b,float height) {
+        auto& p=scene.pose;
+        auto& control=p.articulation[i];
+        Step timing(i);
+        float step=ease((phase-timing.lift)/timing.duration);
+        float swing=4*step*(1-step);
+        Vec goal=blend(a.point,b.point,step);
+        goal.y+=height*swing;
+        p.paw[i]=scene.root.local(goal);
+        control.anchorYaw=a.yaw+(b.yaw-a.yaw)*step-scene.root.heading;
+        control.pitch=.32f*swing*(1-2*step);
+        for(auto& toe:control.toe) toe.curl=.25f*swing*(1-step);
+    }
 public:
     static constexpr int count=7;
+    static_assert(std::size(home)==count+1);
     // One stride to stand and one to place both paws on the rim.
     static constexpr int end=count+2;
     static float weightShift(float s) {
         return s>0 && s<count?std::sin(2*pi*s):0.f;
     }
-    static void sample(Scene& scene,float progress) {
+    // A node is the number of completed outbound strides. Both tracks
+    // share the same eight decision points, in opposite order.
+    static int turnSteps(int node) {
+        constexpr int cycles[count+1]={4,8,7,7,7,7,7,5};
+        return cycles[node];
+    }
+    static void pivot(Scene& scene,int node,float s,bool toDesk) {
+        int steps=turnSteps(node);
+        auto out=track(float(node)),back=track(float(count-node),true);
+        // Finish the last quarter turn in the same direction as the walk.
+        if(!node) out.heading-=2*pi;
+        constexpr Vec center{0,0,-13};
+        auto pivotAt=[&](float t) {
+            // Gather the paws before rotating about the midpoint of the
+            // stance. Ramp the angular speed up and down over .4 cycles.
+            float length=steps-1.4f;
+            float elapsed=std::clamp(t-.7f,0.f,length);
+            float d=std::min(elapsed,length-elapsed);
+            float travel=d<.4f?d*d/.8f:d-.2f;
+            float u=travel/(length-.4f);
+            if(elapsed>length*.5f) u=1-u;
+            if(!toDesk) u=1-u;
+            float yaw=out.heading+(back.heading-out.heading)*u;
+            return Placement{blend(out.world(center),back.world(center),u)-turn(center,yaw),yaw};
+        };
+        scene.root=pivotAt(s);
+        auto& p=scene.pose;
+        scene.depart=p.head=p.chest=p.reach=1;
+        p.hip=p.shoulder=.82f;
+        p.balance=2*std::sin(2*pi*s);
+        float lead=.55f*(pivotAt(s+.4f).heading-scene.root.heading);
+        // Carry the walking head lead across either end of the turn.
+        float t=toDesk?s:steps-s;
+        lead+=lookAhead(float(node),false)*(1-ease(t));
+        lead+=lookAhead(float(count-node),true)*(1-ease(steps-t));
+        p.yaw+=lead;
+        int cycle=std::min(int(s),steps-1);
+        for(int i=0;i<4;i++) {
+            p.articulation[i].tuck=1;
+            auto anchor=[&](int k) {
+                if(k==0 || k==steps) {
+                    bool returning=(k==steps)==toDesk;
+                    auto pad=footprint(i,returning?count-node:node,returning);
+                    if(!node && !returning) pad.yaw-=2*pi;
+                    return pad;
+                }
+                auto root=pivotAt(Step(i).support(k));
+                // Stagger in depth so the inside pad can pass its partner.
+                // The first two bends by the keys have asymmetric prints.
+                Vec foot{i%2?19.f:-19.f,i<2?12.f:11.f,(i<2?22.f:-48.f)+(i%2?17.f:-17.f)};
+                if(i==2 && k==1 && toDesk && node<=2) foot.x=-24;
+                if(i==3 && k==steps-1 && !toDesk && node==1) foot.x=17;
+                if(i==3 && !node) foot.x=21;
+                return Print{root.world(foot),root.heading};
+            };
+            place(scene,i,s-cycle,anchor(cycle),anchor(cycle+1),7);
+        }
+    }
+    static void sample(Scene& scene,float progress,bool returning=false) {
         auto& p=scene.pose;
         float rise=ease(progress),atEdge=ease(progress-count-1);
         scene.depart=rise;
@@ -103,11 +216,11 @@ public:
         p.chest=p.head=p.reach=rise;
         p.shoulder=p.hip=.82f*rise-.12f*atEdge;
         float s=std::clamp(progress-1,0.f,float(count));
-        scene.root=track(s);
+        scene.root=track(s,returning);
         float wave=weightShift(s);
         p.balance=3.6f*wave;
         p.breath-=.65f*wave*wave;
-        p.yaw+=.38f*(track(s+.20f).heading-scene.root.heading)*ease(s*3);
+        p.yaw+=lookAhead(s,returning);
         for(int i=0;i<4;i++) {
             Vec rest=stance(i,progress<1?0:count);
             auto& control=p.articulation[i];
@@ -125,24 +238,9 @@ public:
                 p.paw[i].y+=19*4*step*(1-step);
                 control.support=Bench::rim.y*step;
             } else {
-                // Hind left, fore left, hind right, fore right. Aim
-                // at the middle of the next support interval so a
-                // planted paw can stay fixed through a change of heading.
-                auto timing=i<2?foreStep:hindStep;
                 int cycle=std::min(int(s),count-1);
-                float start=cycle+.5f*(i%2+float(timing.lift));
-                float swingTime=.5f*float(timing.land-timing.lift);
-                float step=ease((s-start)/swingTime);
-                float swing=4*step*(1-step);
-                float mid=start+swingTime*.5f;
-                auto a=track(cycle==0?0:mid-.5f);
-                auto b=track(cycle==count-1?float(count):mid+.5f);
-                Vec goal=blend(a.world(stance(i,cycle)),b.world(stance(i,cycle+1)),step);
-                goal.y+=(i<2?12:10)*swing;
-                p.paw[i]=scene.root.local(goal);
-                control.anchorYaw=a.heading+(b.heading-a.heading)*step-scene.root.heading;
-                control.pitch=.32f*swing*(1-2*step);
-                for(auto& toe:control.toe) toe.curl=.25f*swing*(1-step);
+                place(scene,i,s-cycle,footprint(i,cycle,returning),
+                      footprint(i,cycle+1,returning),i<2?12.f:10.f);
             }
         }
     }
@@ -154,19 +252,67 @@ class Workbench {
     static constexpr double dt=1./240;
     double carry=0,time=0,beat=0;
     bool typing=true;
-    int routeTick=0,direction=0;
+    // Only the stand and ledge gestures play in both directions. Walks
+    // always advance, joining the other track through a complete turn.
+    enum class Move { Desk, Rise, Out, Reach, Rim, Lower, TurnHome, Home, TurnOut, Sit };
+    Move move=Move::Desk;
+    int node=0,elapsedTicks=0;
     float mousePhase=0;
-    // 2/3 second from one paw contact to the next contact of that paw.
-    static constexpr int stride=160,stand=126,reach=90;
-    static constexpr int finish=stand+stride*Route::count+reach;
-    float progress() const {
-        if(routeTick<stand) return float(routeTick)/stand;
-        if(routeTick<finish-reach) return 1+float(routeTick-stand)/stride;
-        return Route::end-float(finish-routeTick)/reach;
+    // Shorter return strides and small turning steps use a quicker cadence.
+    static constexpr int stride=160,homeStride=116,pivotStride=72,stand=126,reach=90;
+    int duration() const {
+        switch(move) {
+        case Move::Rise: case Move::Sit: return stand;
+        case Move::Out: return stride;
+        case Move::Home: return homeStride;
+        case Move::Reach: case Move::Lower: return reach;
+        case Move::TurnHome: case Move::TurnOut: return Route::turnSteps(node)*pivotStride;
+        default: return 0;
+        }
     }
-    bool boundary() const {
-        return routeTick==0 || routeTick==finish ||
-               (routeTick>=stand && routeTick<=finish-reach && (routeTick-stand)%stride==0);
+    void travel(bool called) {
+        if(elapsedTicks==duration()) {
+            // Re-read the latest intent only after the final contact.
+            switch(move) {
+            case Move::Desk: if(called) move=Move::Rise; break;
+            case Move::Sit: move=called?Move::Rise:Move::Desk; break;
+            case Move::Rim: if(!called) move=Move::Lower; break;
+            case Move::Reach: move=called?Move::Rim:Move::Lower; break;
+            case Move::Out: ++node; [[fallthrough]];
+            case Move::Rise: case Move::Lower: case Move::TurnOut:
+                if(called) move=node==Route::count?Move::Reach:Move::Out;
+                else move=node==0?Move::Sit:Move::TurnHome;
+                break;
+            case Move::Home: --node; [[fallthrough]];
+            case Move::TurnHome:
+                move=called || node==0?Move::TurnOut:Move::Home;
+                break;
+            }
+            elapsedTicks=0;
+        }
+        if(move!=Move::Desk && move!=Move::Rim) ++elapsedTicks;
+    }
+    float phase() const {
+        if(move==Move::TurnHome || move==Move::TurnOut) return float(elapsedTicks)/pivotStride;
+        if(move==Move::Home) return float(elapsedTicks)/homeStride;
+        if(move==Move::Out) return float(elapsedTicks)/stride;
+        return 0;
+    }
+    void pose(Scene& scene) const {
+        float t=float(elapsedTicks)/std::max(1,duration());
+        switch(move) {
+        case Move::Desk: Route::sample(scene,0); break;
+        case Move::Rise: Route::sample(scene,t); break;
+        case Move::Sit: Route::sample(scene,1-t); break;
+        case Move::Out: Route::sample(scene,1+node+t); break;
+        case Move::Reach: Route::sample(scene,Route::end-1+t); break;
+        case Move::Rim: Route::sample(scene,Route::end); break;
+        case Move::Lower: Route::sample(scene,Route::end-t); break;
+        case Move::Home: Route::sample(scene,1+Route::count-node+t,true); break;
+        case Move::TurnHome: case Move::TurnOut:
+            Route::pivot(scene,node,phase(),move==Move::TurnHome);
+            break;
+        }
     }
     int activeKey[2]={0,-1};
     void tick() {
@@ -174,7 +320,7 @@ class Workbench {
         time+=dt;
         bool called=signals.approaching();
         // Finish a key release even on a mid-stroke call.
-        bool start=!routeTick && typing && !called && mousePhase==0;
+        bool start=move==Move::Desk && typing && !called && mousePhase==0;
         if(start || activeKey[0]>=0 || activeKey[1]>=0) {
             beat=std::fmod(beat+dt,Phrase::period);
             for(int j=0;j<8;j++) {
@@ -185,17 +331,16 @@ class Workbench {
             }
         }
         bool striking=activeKey[0]>=0 || activeKey[1]>=0;
-        if(!routeTick && !striking) {
+        if(move==Move::Desk && !striking) {
             float delta=float(dt/.42);
             mousePhase=std::clamp(mousePhase+(!typing && !called?delta:-delta),0.f,1.f);
         }
-        if(boundary()) direction=called && !striking && mousePhase==0 ? 1 : -1;
-        routeTick=std::clamp(routeTick+direction,0,finish);
+        travel(called && !striking && mousePhase==0);
         // Use the 3D route clock here. The 2D portrait pivots at other
         // times and its projected head turn would snap the skull sideways.
         look.follow(signals.state().gaze.x,12,dt);
         double sweep=.10*std::sin(time*2.42)+.035*std::sin(time*4.13)
-                     -.085*Route::weightShift(progress()-1);
+                     -.085*std::sin(2*pi*phase());
         for(auto& joint:tail) sweep=joint.follow(sweep,21,dt);
     }
     void work(Scene& scene) const {
@@ -218,11 +363,11 @@ class Workbench {
             }
         }
         if(mousePhase==0) return;
-        float move=ease((mousePhase-.81f)/.19f);
+        float grip=ease((mousePhase-.81f)/.19f);
         float follow=ease(mousePhase/.81f);
-        scene.grip=move;
+        scene.grip=grip;
         auto& mouse=scene.bench.mouse;
-        mouse=mouse+Vec{1.5f*std::sin(float(time)*4),0,9*std::cos(float(time)*3)}*move;
+        mouse=mouse+Vec{1.5f*std::sin(float(time)*4),0,9*std::cos(float(time)*3)}*grip;
         p.paw[1]=blend(p.paw[1],mouse+Vec{0,12,0},follow);
         p.paw[1].y+=12*4*follow*(1-follow);
         p.articulation[1].support=mouse.y*follow;
@@ -232,7 +377,14 @@ class Workbench {
 public:
     void aim(Point point) {signals.aim(point);}
     // Leave time to look around after the longer route around the keyboard.
-    void beckon(Point point) {signals.beckon(point,8.);}
+    void beckon(Point point) {
+        // A call during a turn may need a second turn before it can leave.
+        int wait=0;
+        if(move==Move::TurnHome || move==Move::TurnOut) wait=duration()-elapsedTicks;
+        if(move==Move::TurnHome) wait+=duration();
+        if(move==Move::Home) wait=duration()-elapsedTicks+Route::turnSteps(node-1)*pivotStride;
+        signals.beckon(point,8.+wait*dt);
+    }
     bool approaching() const {return signals.approaching();}
     void retreat() {signals.retreat();}
     void setTyping(bool value) {typing=value;signals.setTyping(value);}
@@ -250,8 +402,8 @@ public:
         p.nod=.145f*float(cue.gaze.y);
         p.gazeX=float(cue.gaze.x);
         p.gazeY=float(cue.gaze.y);
-        Route::sample(scene,progress());
-        if(!routeTick) work(scene);
+        pose(scene);
+        if(move==Move::Desk) work(scene);
         for(int i=0;i<6;i++)
             p.tail[i]={p.chest,p.hip,float(tail[i].x),.10f*std::sin(float(time)*3-.4f*i)};
         return scene;

@@ -110,7 +110,8 @@ int main(int argc,char** argv) {
 #ifdef _WIN32
     if(_setmode(_fileno(stdout),_O_BINARY)==-1) return 1;
 #endif
-    if(argc>1 && std::string(argv[1])=="--bench") {
+    bool home=argc>1 && std::string(argv[1])=="--return";
+    if(home || (argc>1 && std::string(argv[1])=="--bench")) {
         int scale=argc>2?std::atoi(argv[2]):100;
         int bg=argc>3?std::atoi(argv[3]):0;
         float angle=(argc>4?float(std::atof(argv[4])):0)*pi/180;
@@ -120,8 +121,16 @@ int main(int argc,char** argv) {
         Stage stage;
         Surface skin;
         paw::Performance<Workbench> reel;
-        for(int i=0;i<reel.frames;i++) {
-            auto scene=reel.next();
+        // Start the return study at the ledge. Use only desktop inputs and
+        // the normal simulation clock, including the first key after sitting.
+        if(home) {
+            reel.cat.beckon({0,0});
+            for(int i=0;i<6*reel.fps;i++) reel.cat.advance(1./reel.fps);
+        }
+        int frames=home?9*reel.fps:reel.frames;
+        for(int i=0;i<frames;i++) {
+            if(home && i==reel.fps) reel.cat.retreat();
+            auto scene=home?reel.cat.advance(1./reel.fps):reel.next();
             auto view=Stage::camera(angle,scene);
             auto shadows=stage.compose(view,scene,skin);
             frame.background(bg);

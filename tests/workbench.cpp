@@ -13,6 +13,27 @@ static float distance(Vec a,Vec b) {
 }
 static void same(Vec a,Vec b,const char* msg) {check(distance(a,b)<.001f,msg);}
 
+static void props(const Scene& s,const Surface& surface) {
+    // Check the actual mesh, including the space around the pressed cap.
+    for(size_t v=0;v<surface.size();v++) {
+        auto q=s.root.world(surface[v].p);
+        check(std::isfinite(dot(q,q)) && q.y>=-.001f,"nonfinite or below floor");
+        if(q.z>447 && q.z<479 && std::abs(q.x)<119)
+            check(q.y>=31.999f,"edge penetration");
+        if(std::abs(q.x-s.bench.mouse.x)<15 && std::abs(q.z-s.bench.mouse.z)<23)
+            check(q.y>=18.999f,"mouse penetration");
+        if(std::abs(q.x+5)>82 || std::abs(q.z-106)>29) continue;
+        check(q.y>=7,"case penetration");
+        if(std::abs(q.x+5)>79 || std::abs(q.z-106)>26) continue;
+        float height=Bench::keyHeight;
+        for(auto press:s.bench.press) if(press.drop>0) {
+            Vec d=q-Bench::key(press.key);
+            if(std::abs(d.x)<5 && std::abs(d.z)<5) height-=press.drop;
+        }
+        check(q.y>=height-.001f,"key penetration");
+    }
+}
+
 static void replay(const Stage& stage) {
     paw::Performance<Workbench> reel;
     Surface surface;
@@ -76,24 +97,7 @@ static void replay(const Stage& stage) {
             }
             check(right-left>80 && right-left<86,"walking chest width");
         }
-        // Check the actual mesh, including the space around the pressed cap.
-        for(size_t v=0;v<surface.size();v++) {
-            auto q=s.root.world(surface[v].p);
-            check(std::isfinite(dot(q,q)) && q.y>=-.001f,"nonfinite or below floor");
-            if(q.z>447 && q.z<479 && std::abs(q.x)<119)
-                check(q.y>=31.999f,"edge penetration");
-            if(std::abs(q.x-s.bench.mouse.x)<15 && std::abs(q.z-s.bench.mouse.z)<23)
-                check(q.y>=18.999f,"mouse penetration");
-            if(std::abs(q.x+5)>82 || std::abs(q.z-106)>29) continue;
-            check(q.y>=7,"case penetration");
-            if(std::abs(q.x+5)>79 || std::abs(q.z-106)>26) continue;
-            float height=Bench::keyHeight;
-            for(auto press:s.bench.press) if(press.drop>0) {
-                Vec d=q-Bench::key(press.key);
-                if(std::abs(d.x)<5 && std::abs(d.z)<5) height-=press.drop;
-            }
-            check(q.y>=height-.001f,"key penetration");
-        }
+        props(s,surface);
         if(frame%30==0) {
             auto view=Stage::camera(pi/2,s);
             stage.compose(view,s,surface);
@@ -112,20 +116,52 @@ static void replay(const Stage& stage) {
                 reel.frames,keys,grips,holds/2,yawMax-yawMin);
 }
 
-static void path() {
+static void path(const Stage& stage,bool returning,int node=-1) {
+    bool pivot=node>=0;
+    int cycles=pivot?Route::turnSteps(node):returning?Route::count:Route::end;
+    Surface skin;
     Scene last;
     Vec previous[4]{},tips[4][4]{};
     float slip=0,span[2]{};
-    int samples=0;
-    for(int t=0;t<=Route::end*240;t++) {
+    int samples=0,lifts=0,lands=0;
+    constexpr int order[]={2,0,3,1};
+    for(int t=0;t<=cycles*240;t++) {
         Scene scene;
-        Route::sample(scene,t/240.f);
+        if(pivot) Route::pivot(scene,node,t/240.f,returning);
+        else Route::sample(scene,(returning?1:0)+t/240.f,returning);
+        if(pivot && (t==0 || t==cycles*240)) {
+            // Compare the actual world-space pad frames on both sides of the join.
+            Scene leg;
+            bool home=(t!=0)==returning;
+            Route::sample(leg,1.f+(home?Route::count-node:node),home);
+            same(leg.root.origin,scene.root.origin,"pivot position jump");
+            same(turn({0,0,1},leg.root.heading),turn({0,0,1},scene.root.heading),"pivot yaw jump");
+            check(std::abs(leg.pose.yaw-scene.pose.yaw)<.001f,"head lead jump");
+            for(int i=0;i<4;i++) {
+                LegIK before(leg.pose,i),after(scene.pose,i);
+                same(before.sole,after.sole,"pivot sole jump");
+                same(before.frame.z,after.frame.z,"pivot pad twisted");
+            }
+        }
+        if(!pivot && returning && t) {
+            Vec heading=turn({0,0,1},scene.root.heading);
+            check(dot(scene.root.origin-last.root.origin,heading)>=-.0001f,"backpedalling");
+        }
+        if((pivot || returning) && t%20==0) {
+            deform(stage.cat,scene.pose,skin);
+            props(scene,skin);
+        }
         auto& p=scene.pose;
         Skeleton rig;
         for(int i=0;i<4;i++) {
             PosedLimb limb(p,i,rig);
             const auto& leg=limb.ik;
             check(!leg.limited,"unreachable step");
+            if(t && (returning || pivot)) {
+                bool off=clearance(p,i)>0,wasOff=clearance(last.pose,i)>0;
+                if(off && !wasOff) check(i==order[lifts++%4],"return lift order");
+                if(!off && wasOff) check(i==order[lands++%4],"return contact order");
+            }
             // Resizing a loaded pad can slide the toes even with a fixed sole.
             for(int j=0;j<4;j++) {
                 Vec tip=scene.root.world(rig.joint[bones::toe(i,j)]);
@@ -151,13 +187,14 @@ static void path() {
                 check(right[2].x-left[2].x<55,"bowed elbows or stifles");
             }
         }
-        if(scene.root.origin.z>=65 && scene.root.origin.z<=140)
+        if(!pivot && scene.root.origin.z>=65 && scene.root.origin.z<=140)
             check(scene.root.origin.x<-150,"route crosses keyboard");
         last=scene;
     }
+    if(pivot || returning) check(lands==4*cycles && lifts==lands,"missing return step");
     for(float width:span) check(width<41*samples,"wide average track");
-    std::printf("mean track width %.2f fore, %.2f hind\n",span[0]/samples,span[1]/samples);
-    std::printf("maximum planted toe drift %.6f\n",slip);
+    if(!pivot) std::printf("mean track width %.2f fore, %.2f hind\n",span[0]/samples,span[1]/samples);
+    if(!pivot) std::printf("maximum planted toe drift %.6f\n",slip);
     check(slip<.001f,"sliding support");
 }
 
@@ -233,6 +270,77 @@ static void finishStride() {
     check(false,"did not reverse after stride");
 }
 
+// Interrupt every turn and return stride at its start, midpoint and end.
+// The new intent can change gaze but must not cut the active motion short.
+static void redirects() {
+    constexpr double dt=1./240;
+    Workbench rim;
+    rim.beckon({0,0});
+    for(int i=0;i<6*240;i++) rim.advance(dt);
+    check(rim.advance(0).close==1,"missing ledge start");
+    rim.retreat();
+    for(int i=0;i<90;i++) rim.advance(dt);
+    int trials=0,slowest=0;
+    auto exercise=[&](Workbench& cat,int ticks,bool call) {
+        for(int at:{1,ticks/2,ticks-1}) {
+            Workbench test=cat,reference=cat;
+            for(int t=0;t<ticks;t++) {
+                if(t==at) {
+                    if(call) test.beckon({0,0});
+                    else test.retreat();
+                }
+                Scene a=reference.advance(dt),b=test.advance(dt);
+                same(a.root.origin,b.root.origin,"interrupted route");
+                check(std::abs(a.root.heading-b.root.heading)<.001f,"interrupted turn");
+                for(int i=0;i<4;i++) {
+                    same(a.pose.paw[i],b.pose.paw[i],"interrupted paw");
+                    if(t==ticks-1) check(clearance(b.pose,i)==0,"incomplete landing");
+                }
+            }
+            int wait=0;
+            while(wait<10*240) {
+                Scene s=test.advance(dt);
+                ++wait;
+                if(call?s.close==1:s.depart==0) break;
+            }
+            check(wait<10*240,"pending intent lost");
+            slowest=std::max(slowest,ticks-at);
+            ++trials;
+        }
+        for(int i=0;i<ticks;i++) cat.advance(dt);
+    };
+    Workbench out;
+    out.beckon({0,0});
+    while(out.advance(1./240).depart<1) check(out.approaching(),"missed rise");
+    for(int node=1;node<=Route::count;node++) {
+        Workbench early=out;
+        early.advance(.1);
+        early.retreat();
+        for(int i=24;i<160;i++) early.advance(dt);
+        exercise(early,Route::turnSteps(node)*72,true);
+        for(int i=0;i<160;i++) out.advance(dt);
+    }
+    exercise(rim,Route::turnSteps(Route::count)*72,true);
+    for(int node=Route::count-1;node>=0;node--) {
+        Workbench again=rim;
+        exercise(rim,116,true);
+        again.advance(.1);
+        again.beckon({0,0});
+        for(int i=24;i<116;i++) again.advance(dt);
+        exercise(again,Route::turnSteps(node)*72,false);
+    }
+    // The final turn faces the keyboard, then normal work resumes.
+    bool pressed=false;
+    for(int i=0;i<240*3;i++) {
+        auto s=rim.advance(dt);
+        for(auto key:s.bench.press) pressed|=key.drop>0;
+    }
+    check(pressed,"typing did not resume");
+    Scene seated=rim.advance(0);
+    check(seated.depart==0 && seated.root.heading==0,"did not sit facing keyboard");
+    std::printf("%d redirects, longest remaining motion %d ticks\n",trials,slowest);
+}
+
 static void interrupts(int hz) {
     Workbench cat;
     cat.beckon({.5,-.4});
@@ -260,11 +368,25 @@ static void interrupts(int hz) {
     cat.retreat();
     for(int i=0;i<7*hz;i++) s=cat.advance(1./hz);
     check(s.depart==0,"stuck on return");
+    // Automatic timeout must use the same turn as an explicit retreat.
+    cat.beckon({0,0});
+    bool facedAway=false;
+    for(int i=0;i<16*hz;i++) {
+        s=cat.advance(1./hz);
+        if(s.root.origin.z>100 && std::cos(s.root.heading)<-.8f) facedAway=true;
+    }
+    check(facedAway && s.depart==0,"automatic return failed");
 }
 int main() {
     Stage stage;
     for(auto i:stage.batch.indices) check(i<stage.batch.vertices.size(),"invalid index");
-    path();
+    path(stage,false);
+    path(stage,true);
+    for(int node=0;node<=Route::count;node++) {
+        path(stage,true,node);
+        path(stage,false,node);
+    }
+    redirects();
     cadence();
     finishStride();
     replay(stage);
