@@ -14,6 +14,13 @@ inline Vec blend(Vec a,Vec b,float t) {return a+(b-a)*t;}
 struct TailJoint {
     float unfold=0,lift=0,sweep=0,curl=0;
 };
+// Radians in the paw frame. Toes run from -X to +X on both feet.
+struct ToeControl {float curl=0,splay=0;};
+struct PawControl {
+    float pitch=0,yaw=0,roll=0;
+    float hock=0; // Hind only: angle between the femur and metatarsus.
+    std::array<ToeControl,4> toe{};
+};
 struct Posture {
     float reach=0,hip=0,chest=0,head=0,shoulder=0,drive=0;
     float lean=0,nod=0,balance=0;
@@ -22,6 +29,7 @@ struct Posture {
     float attention=0;
     double distance=0;
     float phase=0,breath=0,blink=0;
+    std::array<PawControl,4> articulation{};
     // Fore left/right, hind left/right, in the travelling turntable frame.
     std::array<Vec,4> paw={Vec{-21,12,67},{21,12,67},{-56,11,35},{56,11,35}};
 };
@@ -218,6 +226,25 @@ class Animator {
             target=joint;
         }
     }
+    void articulate() {
+        for(int i=0;i<4;i++) {
+            auto& a=current.articulation[i];
+            const Foot& f=feet[i];
+            float t=f.duration>0?f.elapsed/f.duration:0;
+            float lift=ease(clearance(current,i)/10);
+            float side=i%2?1.f:-1.f;
+            // Peel off, tuck the toes, then open them before landing.
+            a.pitch=lift*(.30f-.49f*ease(t));
+            a.yaw=side*.13f*lift;
+            a.roll=side*.11f*lift;
+            if(i>=2) a.hock=.18f*lift;
+            for(int j=0;j<4;j++) {
+                float lane=(j-1.5f)/1.5f;
+                a.toe[j].curl=lift*(.38f-.52f*ease((t-.45f)/.5f))*(1-.2f*lane*lane);
+                a.toe[j].splay=lane*(-.09f*lift);
+            }
+        }
+    }
     void tick() {
         previous=current;
         // Restart the demo clock only after returning to a seated hold.
@@ -294,6 +321,7 @@ class Animator {
                 if(dot(d,d)>.000001f) f.move(pos,goalPaw,duration);
             }
         }
+        articulate();
         // The last weight-shift cue ends at 1.10 s. Allow at least 150 ms of
         // follow-through and require all four actual destination contacts.
         switch(segment) {
@@ -354,7 +382,16 @@ public:
         for(int i=0;i<2;i++) p.ears[i]+=(current.ears[i]-p.ears[i])*t;
         p.phase+=std::remainder(current.phase-p.phase,1.f)*t;
         p.distance+=(current.distance-p.distance)*t;
-        for(int i=0;i<4;i++) p.paw[i]=blend(previous.paw[i],current.paw[i],t);
+        for(int i=0;i<4;i++) {
+            p.paw[i]=blend(previous.paw[i],current.paw[i],t);
+            auto& a=p.articulation[i];
+            const auto& b=current.articulation[i];
+            for(auto k:{&PawControl::pitch,&PawControl::yaw,&PawControl::roll,&PawControl::hock})
+                a.*k+=(b.*k-a.*k)*t;
+            for(int j=0;j<4;j++)
+                for(auto k:{&ToeControl::curl,&ToeControl::splay})
+                    a.toe[j].*k+=(b.toe[j].*k-a.toe[j].*k)*t;
+        }
         return p;
     }
 };

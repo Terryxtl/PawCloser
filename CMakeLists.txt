@@ -32,6 +32,8 @@ add_executable(posture_test tests/posture.cpp)
 add_test(NAME posture COMMAND posture_test)
 add_executable(skinning_test tests/skinning.cpp)
 add_test(NAME skinning COMMAND skinning_test)
+add_executable(ik_test tests/ik.cpp)
+add_test(NAME ik COMMAND ik_test)
 
 if(WIN32)
   # Embed the exact shader sources. No artwork or loose HLSL files to deploy.

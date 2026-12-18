@@ -28,7 +28,7 @@ inline constexpr float pi=3.14159265f;
 enum Paint { Foreleg, Hindleg, Head, Bib, Ear, Eye, Nose, Whisker, Tail };
 struct Vertex { Vec p,n; float u,v,paint; };
 enum class Part { Torso, Thigh, Arm, Curl, Skull };
-struct Binding { Part part; int side; int ring=0; float radial=0; };
+struct Binding { Part part; int side; int ring=0; float radial=0,forward=0; };
 
 // Nelson Max weights compensate for uneven spacing on the sweeps. The contribution
 // at a corner is the face cross product divided by both squared edge lengths.
@@ -137,7 +137,7 @@ inline constexpr int limbRows=wrist+17;
 struct Limb {
     struct Row {Vec center; float width,depth,drop;};
     Row rows[limbRows+1];
-    Limb(bool fore,Vec paw,Vec root,Vec bend) {
+    Limb(bool fore,Vec paw,Vec root) {
         float scale=fore?1.f:11.f/12;
         Vec sole=paw-Vec{0,12*scale,0};
         // Roll the back of the pad into the forearm on a long reach.
@@ -145,7 +145,7 @@ struct Limb {
         float reach=std::clamp((paw.z-root.z)/(root.y-paw.y)-.31f,0.f,1.f);
         for(int i=0;i<=wrist;i++) {
             auto k=pad[i];
-            float roll=reach*std::max(0.f,k.height-2)*.63f;
+            float roll=reach*std::max(0.f,k.height-8)*.86f;
             k.offset-=roll;
             k.depth+=roll*.73f;
             rows[i]={sole+Vec{0,k.height,k.offset}*scale,k.width*scale,k.depth*scale,roll*.55f};
@@ -159,8 +159,7 @@ struct Limb {
             float tip=std::max(0.f,(t-.68f)/.32f);
             t+=tip*tip*(1-t);
             float arch=4*t*(1-t);
-            Vec center=base.center+span*t+bend*arch;
-            if(!fore) center.z-=5*std::sin(2*pi*t)*arch;
+            Vec center=base.center+span*t;
             float muscle=std::min(1.f,t/(fore?.69f:.61f));
             muscle=muscle*muscle*(3-2*muscle);
             float cap=std::max(0.f,(t-.68f)/.32f);
@@ -187,14 +186,13 @@ struct Limb {
     }
     static Limb bind(bool fore,float side) {
         return Limb(fore,fore?Vec{side*21,12,67}:Vec{side*56,11,35},
-                    fore?Vec{side*30,166,20}:Vec{side*42,112,-25},
-                    fore?Vec{side*5,0,-3}:Vec{side*4,0,8});
+                    fore?Vec{side*30,166,20}:Vec{side*42,112,-25});
     }
     Vec point(int i,float s,float c) const {
         auto k=rows[i];
-        // Three rounded toes flow back into a single instep.
+        // Four rounded toes flow back into a single instep.
         float toes=i>0 && i<8?std::sin(i*pi/8):0;
-        float scallop=std::max(0.f,c)*std::cos(12*s)*toes;
+        float scallop=std::max(0.f,c)*(-.72f*std::cos(16*s))*toes;
         return k.center+Vec{k.width*s,-k.drop*(1-c),k.depth*c+scallop};
     }
 };
@@ -220,9 +218,11 @@ class Sculpt {
         for(int j=0;j<=rows;++j){
             for(int i=0;i<(j==0||j==rows?1:sides);++i){
                 float a=2*pi*i/sides;
+                // Spend more of the fixed ring budget across the four toes.
+                if(paint==Foreleg || paint==Hindleg) a-=.31f*std::sin(a);
                 float radial=std::sin(a);
                 auto s=surface(float(j)/rows,radial,std::cos(a));
-                mesh.bindings.push_back({binding.part,binding.side,j,radial});
+                mesh.bindings.push_back({binding.part,binding.side,j,radial,std::cos(a)});
                 mesh.vertices.push_back({s.p,{},s.u,s.v,float(paint)});
             }
         }

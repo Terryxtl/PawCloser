@@ -53,6 +53,8 @@ static void contacts(const Mesh& mesh) {
     Skeleton rig;
     Surface skin;
     Vec previous[bones::count]{};
+    Posture last;
+    bool tucked[4]{};
     for(int frame=0;frame<720;frame++) {
         auto pose=sim.advance(1./60);
         deform(mesh,pose,skin,rig);
@@ -62,9 +64,20 @@ static void contacts(const Mesh& mesh) {
             auto p=rig.joint[j];
             check(std::isfinite(dot(p,p)),"nonfinite joint");
             if(frame) check(distance(p,previous[j])<20,"joint discontinuity");
+            if(frame && j>=bones::toe(0) && j<bones::tail) {
+                int foot=(j-bones::toe(0))/4;
+                if(!clearance(pose,foot) && !clearance(last,foot)) {
+                    Vec travel{0,0,float(pose.distance-last.distance)};
+                    check(distance(p+travel,previous[j])<.001f,"planted toe slid");
+                }
+            }
             previous[j]=p;
         }
+        last=pose;
         for(int i=0;i<4;i++) {
+            const auto& a=pose.articulation[i];
+            if(a.toe[1].curl>.1f && std::abs(a.yaw)>.05f && std::abs(a.roll)>.05f &&
+               std::abs(a.pitch)>.04f && (i<2 || a.hock>.08f)) tucked[i]=true;
             Vec sole=rig.joint[bones::leg(i)+bones::legCount-1];
             check(distance(sole,pose.paw[i]-Vec{0,i<2?12.f:11.f,0})<.001f,"detached pad");
             Vec center=view.project({sole.x,0,sole.z});
@@ -74,6 +87,7 @@ static void contacts(const Mesh& mesh) {
             if(sole.y==0) check(s.opacity>.3f && s.radius==26,"lost contact shadow");
         }
     }
+    for(bool active:tucked) check(active,"gait did not articulate every paw");
     Posture lifted;
     lifted.paw[0].y+=8;
     Surface up,down;

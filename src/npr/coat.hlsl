@@ -66,7 +66,7 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         return lerp(eye,lerp(sable,ink,lidLine),cover);
     } else if(leg){
         float sock=p.y-24.f-2.8f*v-1.2f*sin(5.f*u+v);
-        float crease=abs(abs(u)-.26f-.003f*sq(p.y-8.f));
+        float crease=min(abs(u),abs(abs(u)-.39f-.001f*sq(p.y-8.f)));
         float seam=(1.f-smoothstep(.004f,.078f,crease))*(1.f-smoothstep(8.f,15.f,p.y));
         float3 toes=lerp(milk,float3(.66f,.47f,.37f),seam*smoothstep(.64f,.85f,v));
         base=lerp(toes,sable,smoothstep(-1.1f,1.1f,sock));

@@ -19,6 +19,13 @@ static void compare(const Posture& a,const Posture& b) {
     for(int i=0;i<4;i++){
         Vec d=a.paw[i]-b.paw[i];
         check(dot(d,d)<.000001f,"foot timing");
+        auto& x=a.articulation[i];
+        auto& y=b.articulation[i];
+        for(auto k:{&PawControl::pitch,&PawControl::yaw,&PawControl::roll,&PawControl::hock})
+            check(std::abs(x.*k-y.*k)<.0001f,"paw rotation timing");
+        for(int j=0;j<4;j++)
+            for(auto k:{&ToeControl::curl,&ToeControl::splay})
+                check(std::abs(x.toe[j].*k-y.toe[j].*k)<.0001f,"toe timing");
     }
 }
 static void geometry(const Mesh& mesh,const Surface& surface,const Posture& pose) {

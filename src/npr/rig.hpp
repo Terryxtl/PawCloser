@@ -1,5 +1,6 @@
 #pragma once
 #include "skeleton.hpp"
+#include "ik.hpp"
 
 namespace paw::npr {
 // Bind-space positions remain available for the coat shader. Only the
@@ -170,6 +171,90 @@ struct Ears {
     }
 };
 
+// The IK joints live inside a broader muscle envelope. Blend the transverse
+// part of the bend into horizontal sections. Keeping their height ordered
+// avoids inverting a thick leg when the stifle folds above the hip.
+struct PosedLimb {
+    LegIK ik;
+    Limb profile;
+    Vec toeDelta[4];
+    int foot;
+
+    PosedLimb(const Posture& pose,int i,Skeleton& rig):
+        ik(pose,i),profile(i<2,ik.sole+Vec{0,i<2?12.f:11.f,0},ik.cap),foot(i) {
+        auto& rows=profile.rows;
+        float scale=i<2?1.f:11.f/12;
+        float load=1-ease(ik.sole.y/6);
+        auto joints=rig.joint+bones::leg(i);
+        joints[0]=ik.cap;
+        joints[1]=ik.root;
+        joints[2]=ik.bend;
+        joints[3]=ik.lower;
+        joints[4]=ik.wrist;
+        joints[5]=ik.sole+ik.frame.rotate({0,7.5f*scale,0});
+        joints[6]=ik.sole;
+
+        // Remove the component along the straight leg so longitudinal
+        // shortening is carried by the profile, not by collapsing rings.
+        Vec axis=unit(ik.wrist-ik.cap);
+        Vec shift[bones::legCount]{};
+        float span=ik.cap.y-ik.wrist.y;
+        float gain=(i<2?.88f:.98f)*std::min(1.f,span/80);
+        float fold=i<2?ease((104-ik.cap.y)/22):0;
+        for(int j=1;j<=3;j++) {
+            Vec d=joints[j]-ik.cap;
+            Vec transverse=d-axis*dot(d,axis);
+            shift[j]=Vec{transverse.x,0,transverse.z}*gain;
+            // In a prone pose the forearm runs almost along the floor.
+            // Bring the sleeve back over the elbow and flatten its underside.
+            if(j>=2 && fold>0) {
+                Vec target=joints[j]-rows[bones::legRows[j]].center;
+                target.y=std::clamp(target.y,-.18f*span,0.f);
+                shift[j]=blend(shift[j],target,.85f*fold);
+            }
+        }
+        for(int j=wrist+1;j<limbRows;j++)
+            rows[j].center=rows[j].center+bones::chain(0,bones::legRows,j).sample(shift);
+        for(int pass=0;pass<3;pass++) {
+            Vec prev=rows[wrist-2].center;
+            for(int j=wrist-1;j<limbRows;j++) {
+                Vec cur=rows[j].center;
+                rows[j].center=(prev+cur*2+rows[j+1].center)*.25f;
+                prev=cur;
+            }
+        }
+        for(int j=1;j<8;j++) {
+            auto& row=rows[j];
+            float amount=load*std::sin(pi*j/8);
+            row.width*=1+.07f*amount;
+            row.depth*=1+.035f*amount;
+            row.center.y-=.65f*amount*amount;
+        }
+        for(int j=0;j<4;j++) {
+            float lane=(j-1.5f)*.39f;
+            auto control=pose.articulation[i].toe[j];
+            float curl=std::clamp(control.curl,-.38f,.55f);
+            float spread=std::clamp(control.splay+load*.14f*lane,-.22f,.22f);
+            float lever=6*scale;
+            Vec tip=profile.point(4,lane,std::sqrt(1-lane*lane))-ik.sole;
+            Vec arc{std::sin(spread)*std::cos(curl),-std::sin(curl),std::cos(spread)*std::cos(curl)};
+            toeDelta[j]=(arc-Vec{0,0,1})*lever;
+            rig.joint[bones::toe(i,j)]=ik.sole+ik.frame.rotate(tip+toeDelta[j]);
+        }
+    }
+    Vec point(const Binding& b,const Vertex& v) const {
+        Vec p=profile.point(b.ring,v.u,v.v);
+        if(b.ring>=15) return p;
+        Vec local=p-ik.sole;
+        if(b.ring<8 && b.forward>.5f && b.ring>0) {
+            auto w=bones::limb(foot,b);
+            for(int j=2;j<4;j++) local=local+toeDelta[w.id[j]-bones::toe(foot)]*w.w[j];
+        }
+        // Rotate about the sole. Fade the rotation up the forearm/pastern.
+        return blend(p,ik.sole+ik.frame.rotate(local),1-ease((b.ring-7)/8.f));
+    }
+};
+
 inline void deform(const Mesh& mesh,const Posture& pose,Surface& out,Skeleton& rig) {
     out.resize(mesh.vertices.size());
     float phase=pose.phase*2*pi;
@@ -179,32 +264,7 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out,Skeleton& r
     Pitch neck(.10f*pose.head-.16f*raise+.016f*bob+pose.nod);
     Vec skull={.55f*sway,229-146*ext+100*raise+22*(ext-pose.head)+bob-54*pose.nod,21+79*ext-3*raise+pose.lean};
     Trunk torso(rig,ext,pose.hip,raise,sway,bob,pose.lean);
-    auto front=[&](float side,int i) {
-        return Limb(true,pose.paw[i],{side*(30-8*ext)+sway,166-84*ext+94*raise,20+29*ext+.65f*pose.lean},
-                   {side*(5-2*raise),0,-3-6*ext+7*raise});
-    };
-    auto rear=[&](float side,int i) {
-        return Limb(false,pose.paw[2+i],{side*(42-21*ext)-sway,
-                   112-31*ext+90*pose.hip,-25-53*ext-.32f*pose.lean},
-                   {side*4,0,8-12*ext+10*pose.hip});
-    };
-    Limb arms[]={front(-1,0),front(1,1)},hind[]={rear(-1,0),rear(1,1)};
-    static const Limb limbBind[]={Limb::bind(true,-1),Limb::bind(true,1),
-                                  Limb::bind(false,-1),Limb::bind(false,1)};
-    for(int i=0;i<4;i++) {
-        auto& limb=i<2?arms[i]:hind[i-2];
-        rig.capture(bones::leg(i),bones::legRows,limb.rows);
-        rig.skin(bones::leg(i),bones::legRows,limb.rows,limbBind[i].rows);
-        // Spread the loaded toe pads without displacing the contact pole.
-        float load=1-ease(clearance(pose,i)/6);
-        for(int j=1;j<8;j++) {
-            auto& padRow=limb.rows[j];
-            float amount=load*std::sin(pi*j/8);
-            padRow.width*=1+.07f*amount;
-            padRow.depth*=1+.035f*amount;
-            padRow.center.y-=.65f*amount*amount;
-        }
-    }
+    PosedLimb limbs[]={{pose,0,rig},{pose,1,rig},{pose,2,rig},{pose,3,rig}};
     TailBend tail(pose,rig);
     Ears ears(pose);
     auto face=[&](Vec p) {
@@ -225,8 +285,8 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out,Skeleton& r
             p=face(p);
             break;
         case Part::Torso: p=torso.rows[b.ring].point(v);break;
-        case Part::Arm: p=arms[b.side].point(b.ring,v.u,v.v);break;
-        case Part::Thigh: p=hind[b.side].point(b.ring,v.u,v.v);break;
+        case Part::Arm: p=limbs[b.side].point(b,v);break;
+        case Part::Thigh: p=limbs[2+b.side].point(b,v);break;
         case Part::Curl:{
             const auto& r=tail.rows[b.ring];
             p=r.center+r.x*b.radial+r.z*v.v;
