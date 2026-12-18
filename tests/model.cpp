@@ -12,6 +12,7 @@ int main() {
     auto& v=mesh.vertices;
     auto& i=mesh.indices;
     require(!v.empty() && !i.empty() && i.size()%3==0,"invalid mesh");
+    require(v.size()<=7288 && i.size()/3<=14512,"smoothing increased mesh budget");
     std::map<std::pair<uint32_t,uint32_t>,int> edges;
     for(auto& a:v){
         require(std::isfinite(dot(a.p,a.p)+a.u+a.v) && a.p.y>=-.001f,"rest position");
@@ -29,6 +30,14 @@ int main() {
     for(auto& e:edges) {
         auto [a,b]=e.first;
         require(e.second==1 && edges.count({b,a})==1,"open or non-manifold seam");
+        // Limit the normal change along edges near the tips and seated rump.
+        float alignment=dot(v[a].n,v[b].n);
+        if(v[a].paint==Ear && std::min(v[a].p.y,v[b].p.y)>280)
+            require(alignment>.87f,"sharp ear tip");
+        if(v[a].paint==Bib && std::max(v[a].p.y,v[b].p.y)<52)
+            require(alignment>.92f,"sharp rump");
+        if(v[a].paint==Tail && std::min(v[a].u,v[b].u)>.91f)
+            require(alignment>.87f,"sharp tail tip");
     }
     for(int frame=0;frame<=480;frame++){
         View camera(frame*2*pi/480);
