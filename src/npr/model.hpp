@@ -185,6 +185,11 @@ struct Limb {
             }
         }
     }
+    static Limb bind(bool fore,float side) {
+        return Limb(fore,fore?Vec{side*21,12,67}:Vec{side*56,11,35},
+                    fore?Vec{side*30,166,20}:Vec{side*42,112,-25},
+                    fore?Vec{side*5,0,-3}:Vec{side*4,0,8});
+    }
     Vec point(int i,float s,float c) const {
         auto k=rows[i];
         // Three rounded toes flow back into a single instep.
@@ -283,6 +288,7 @@ class Sculpt {
             return {{x,y+lift,k.center+k.depth*c+relief(x,y,c)}};
         });
         for(float side:{-1.f,1.f}){
+            binding.side=side>0?1:0;
             sweep(Ear,24,16,[=](float t,float s,float c)->Sample{
                 // A swept outer rim around a shallow, forward-facing ear bowl.
                 t=.5f*(1-std::cos(pi*t));
@@ -324,9 +330,7 @@ class Sculpt {
         for(float side:{-1.f,1.f}){
             for(bool fore:{false,true}) {
                 binding={fore?Part::Arm:Part::Thigh,side>0?1:0};
-                Limb leg(fore,fore?Vec{side*21,12,67}:Vec{side*56,11,35},
-                         fore?Vec{side*30,166,20}:Vec{side*42,112,-25},
-                         fore?Vec{side*5,0,-3}:Vec{side*4,0,8});
+                auto leg=Limb::bind(fore,side);
                 sweep(fore?Foreleg:Hindleg,fore?24:20,limbRows,[&](float t,float s,float c)->Sample{
                     return {leg.point(int(t*limbRows+.5f),s,c),s,c};
                 });

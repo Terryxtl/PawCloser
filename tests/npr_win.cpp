@@ -31,7 +31,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         context->CopyResource(copy.Get(),surface.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&data));
-        unsigned solid=0,partial=0,gold[2]{},paws[2]{};
+        unsigned solid=0,partial=0,shadow=0,gold[2]{},paws[2]{};
         bool valid=true;
         for(UINT y=0;y<d.Height;y++){
             auto row=static_cast<unsigned char*>(data.pData)+data.RowPitch*y;
@@ -40,7 +40,11 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                 if(p[0]>p[3] || p[1]>p[3] || p[2]>p[3]) valid=false;
                 if(x==0 || y==0 || x+1==d.Width || y+1==d.Height) valid&=p[3]==0;
                 if(!p[3]) continue;
-                if(p[3]<255){++partial;continue;}
+                if(p[3]<255){
+                    if(p[0]+p[1]+p[2]>0) ++partial;
+                    if(y>d.Height*4/5 && p[0]+p[1]+p[2]==0 && p[3]>4) ++shadow;
+                    continue;
+                }
                 ++solid;
                 top=std::min(top,y);
                 int side=x>=d.Width/2;
@@ -55,6 +59,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         if(step<8 || step==13) valid&=solid>area/5 && solid<area/3;
         else valid&=solid>area/9 && solid<area/5;
         if(renderer.sampleCount()>1) valid&=partial>0;
+        valid&=shadow>0;
         if(step==0) valid&=gold[0]>30 && gold[1]>30 && paws[0]>80 && paws[1]>80;
         if(step==4) valid&=gold[0]+gold[1]==0;
         if(step==8 || step==9) valid&=top>d.Height*45/100 && top<d.Height*55/100;
@@ -70,8 +75,8 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         }
         if(step==13) valid&=top<d.Height/5;
         if(!valid) {
-            std::fprintf(stderr,"step %d: solid %u partial %u gold %u/%u paws %u/%u\n",
-                         step,solid,partial,gold[0],gold[1],paws[0],paws[1]);
+            std::fprintf(stderr,"step %d: solid %u partial %u shadow %u gold %u/%u paws %u/%u\n",
+                         step,solid,partial,shadow,gold[0],gold[1],paws[0],paws[1]);
             throw std::runtime_error("NPR pixel check failed");
         }
     }

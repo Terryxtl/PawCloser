@@ -1,7 +1,14 @@
 // Shared by the D3D11 pass and the offline C++ reference rasterizer.
 // Colours are authored in display space for the UNORM composition surface.
 float sq(float a) { return a*a; }
-float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float blink) {
+float spotAlpha(float dx,float dy,float radius,float opacity) {
+    float falloff=max(0.f,1.f-sq(dx/radius)-sq(dy/(3.f+.12f*radius)));
+    return opacity*sq(falloff);
+}
+float floorFade(float y) {
+    return 1.f-smoothstep(333.f,337.f,y);
+}
+float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float blink,float focus) {
     float3 sable=float3(.241f,.198f,.195f);
     float3 milk=float3(1.f,.926f,.824f);
     float3 ink=float3(.168f,.123f,.121f);
@@ -45,11 +52,12 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         float r=sq(u)+sq(v);
         float3 gold=lerp(float3(1.f,.752f,.355f),float3(.773f,.448f,.167f),
                          smoothstep(-.55f,1.14f,v));
-        float pupil=sq((u+.19f)/.46f)+sq((v-.01f)/.725f);
+        // Briefly look up at the request. Keep the rim and lids fixed.
+        float pupil=sq((u+.19f)/(.46f+.055f*focus))+sq((v-.01f-.15f*focus)/.725f);
         float3 iris=lerp(lerp(ink,gold,smoothstep(.92f,1.f,pupil)),ink,
                          smoothstep(.79f,.89f,r+.08f*v));
-        float glint=sq(u+.33f)+sq(v-.41f);
-        float fleck=sq(u+.05f)+sq(v+.47f);
+        float glint=sq(u+.33f)+sq(v-.41f-.08f*focus);
+        float fleck=sq(u+.05f)+sq(v+.47f-.08f*focus);
         float3 eye=lerp(iris,float3(1.f,.985f,.873f),1.f-smoothstep(.009f,.018f,glint));
         eye=lerp(eye,float3(1.f,.83f,.54f),.75f*(1.f-smoothstep(.001f,.006f,fleck)));
         float lid=v+.17f-.23f*sq(u);

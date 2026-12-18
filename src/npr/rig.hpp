@@ -1,5 +1,5 @@
 #pragma once
-#include "motion.hpp"
+#include "skeleton.hpp"
 
 namespace paw::npr {
 // Bind-space positions remain available for the coat shader. Only the
@@ -23,7 +23,7 @@ struct Ring {
 struct Trunk {
     Ring rows[torsoRows+1];
     Vec axis,front;
-    Trunk(float ext,float hip,float chest,float sway,float bob,float lean) {
+    Trunk(Skeleton& rig,float ext,float hip,float chest,float sway,float bob,float lean) {
         Pitch turn(ext*pi*.5f);
         axis=turn({0,1,0});
         front=turn({0,0,1});
@@ -37,12 +37,20 @@ struct Trunk {
             Vec center=blend(base,low,ext);
             // The upper spine follows the head, while the pelvis leads the fold.
             float shoulder=ease((station-6)/11.f);
-            float lift=hip+(chest-hip)*shoulder;
-            center.z+=lean*(shoulder-.32f);
-            center.y+=90*lift+(68-56*shoulder)*ext*(1-ext)+bob*.45f;
-            center.x=sway*(station*.1f-1);
+            center.y+=(68-56*shoulder)*ext*(1-ext);
             rows[i]={center,{w,0,0},turn({0,0,depth})};
         }
+        // Fold the neutral profile first. The sparse spine carries weight
+        // shifts without flattening the waist in the four-legged pose.
+        for(int j=0;j<bones::spineCount;j++) {
+            int i=bones::spineRows[j];
+            float station=spineStation[i];
+            float shoulder=ease((station-6)/11.f);
+            float lift=hip+(chest-hip)*shoulder;
+            rig.joint[j]=rows[i].center+Vec{sway*(station*.1f-1),90*lift+bob*.45f,
+                                            lean*(shoulder-.32f)};
+        }
+        rig.skin(0,bones::spineRows,rows,rows);
     }
 
     // Sample the posed trunk at the limb vertex's spine coordinate.
@@ -74,7 +82,7 @@ struct Trunk {
 
 struct TailBend {
     Ring rows[tailRows+1];
-    explicit TailBend(const Posture& pose) {
+    TailBend(const Posture& pose,Skeleton& rig) {
         constexpr Vec low[]={{-5,55,-63},{-15,51,-89},{-33,44,-111},
             {-57,34,-129},{-85,25,-135},{-110,20,-123},{-132,20,-101},
             {-146,25,-80},{-152,34,-59}};
@@ -89,7 +97,7 @@ struct TailBend {
             raised=raised+(stalking[i]-blend(low[i],high[i],.5f))*(4*lift*(1-lift));
             return blend(tucked[i],raised,ext);
         };
-        Vec knots[9];
+        auto knots=rig.joint+bones::tail;
         float ext=pose.chest;
         knots[1]=guide(1,ext,pose.hip)+Vec{-pose.balance*.4f,0,-.32f*pose.lean};
         for(int i=0;i<6;i++){
@@ -120,11 +128,7 @@ struct TailBend {
         // A uniform cubic B-spline rounds even the tightest curl. Linear
         // end extensions keep both the root and tip on the solved joints.
         auto spline=[&](float t) {
-            float f=t*6;
-            int k=std::clamp(int(f),0,5);
-            float a=f-k,b=1-a;
-            return (knots[k]*(b*b*b)+knots[k+1]*(4-6*a*a+3*a*a*a)+
-                    knots[k+2]*(4-6*b*b+3*b*b*b)+knots[k+3]*(a*a*a))*(1.f/6);
+            return bones::curl(t).sample(rig.joint);
         };
         // Parallel transport avoids a twist where the tip turns back.
         Vec axis=unit(Vec{-ext,0,1-ext});
@@ -139,7 +143,34 @@ struct TailBend {
     }
 };
 
-inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
+// The ear root rotates about the head. The second joint flexes the outer
+// rim about the already-rotated root, with a soft blend into the cranium.
+struct Ears {
+    Vec origin[2],mid[2];
+    float c[2],s[2],tipC[2],tipS[2];
+    static Vec roll(Vec p,Vec pivot,float cosine,float sine) {
+        Vec d=p-pivot;
+        return pivot+Vec{cosine*d.x-sine*d.y,sine*d.x+cosine*d.y,d.z};
+    }
+    Ears(const Posture& pose) {
+        for(int i=0;i<2;i++) {
+            float side=i?1.f:-1.f;
+            float a=side*.21f*pose.ears[i];
+            c[i]=std::cos(a);s[i]=std::sin(a);
+            tipC[i]=std::cos(a*.52f);tipS[i]=std::sin(a*.52f);
+            origin[i]={side*46,238,6};
+            mid[i]=roll({side*59,270,0},origin[i],c[i],s[i]);
+        }
+    }
+    Vec point(Vec p,int side,int row) const {
+        auto weights=bones::pinna(side,row);
+        Vec base=roll(p,origin[side],c[side],s[side]);
+        Vec tip=roll(base,mid[side],tipC[side],tipS[side]);
+        return p*weights.w[0]+base*weights.w[1]+tip*weights.w[2];
+    }
+};
+
+inline void deform(const Mesh& mesh,const Posture& pose,Surface& out,Skeleton& rig) {
     out.resize(mesh.vertices.size());
     float phase=pose.phase*2*pi;
     float sway=pose.balance+pose.drive*2*std::sin(phase);
@@ -147,7 +178,7 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
     float ext=pose.chest,raise=pose.shoulder;
     Pitch neck(.10f*pose.head-.16f*raise+.016f*bob+pose.nod);
     Vec skull={.55f*sway,229-146*ext+100*raise+22*(ext-pose.head)+bob-54*pose.nod,21+79*ext-3*raise+pose.lean};
-    Trunk torso(ext,pose.hip,raise,sway,bob,pose.lean);
+    Trunk torso(rig,ext,pose.hip,raise,sway,bob,pose.lean);
     auto front=[&](float side,int i) {
         return Limb(true,pose.paw[i],{side*(30-8*ext)+sway,166-84*ext+94*raise,20+29*ext+.65f*pose.lean},
                    {side*(5-2*raise),0,-3-6*ext+7*raise});
@@ -158,14 +189,40 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
                    {side*4,0,8-12*ext+10*pose.hip});
     };
     Limb arms[]={front(-1,0),front(1,1)},hind[]={rear(-1,0),rear(1,1)};
-    TailBend tail(pose);
+    static const Limb limbBind[]={Limb::bind(true,-1),Limb::bind(true,1),
+                                  Limb::bind(false,-1),Limb::bind(false,1)};
+    for(int i=0;i<4;i++) {
+        auto& limb=i<2?arms[i]:hind[i-2];
+        rig.capture(bones::leg(i),bones::legRows,limb.rows);
+        rig.skin(bones::leg(i),bones::legRows,limb.rows,limbBind[i].rows);
+        // Spread the loaded toe pads without displacing the contact pole.
+        float load=1-ease(clearance(pose,i)/6);
+        for(int j=1;j<8;j++) {
+            auto& padRow=limb.rows[j];
+            float amount=load*std::sin(pi*j/8);
+            padRow.width*=1+.07f*amount;
+            padRow.depth*=1+.035f*amount;
+            padRow.center.y-=.65f*amount*amount;
+        }
+    }
+    TailBend tail(pose,rig);
+    Ears ears(pose);
+    auto face=[&](Vec p) {
+        return skull+neck({.76f*p.x,.75f*(p.y-201),.68f*(p.z-21)});
+    };
+    rig.joint[bones::head]=skull;
+    for(int i=0;i<2;i++){
+        rig.joint[bones::ear(i)]=face(ears.origin[i]);
+        rig.joint[bones::ear(i)+1]=face(ears.mid[i]);
+    }
     for(size_t i=0;i<out.size();++i) {
         auto b=mesh.bindings[i];
         auto& v=mesh.vertices[i];
         Vec p=v.p;
         switch(b.part){
         case Part::Skull:
-            p=skull+neck({.76f*p.x,.75f*(p.y-201),.68f*(p.z-21)});
+            if(v.paint==Ear) p=ears.point(p,b.side,b.ring);
+            p=face(p);
             break;
         case Part::Torso: p=torso.rows[b.ring].point(v);break;
         case Part::Arm: p=arms[b.side].point(b.ring,v.u,v.v);break;
@@ -193,5 +250,9 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
         if((b.part==Part::Arm || b.part==Part::Thigh) && b.ring>wrist+3)
             v.n=torso.joinNormal(v.p,v.n);
     }
+}
+inline void deform(const Mesh& mesh,const Posture& pose,Surface& out) {
+    Skeleton rig;
+    deform(mesh,pose,out,rig);
 }
 } // namespace paw::npr

@@ -1,6 +1,6 @@
 // Offline reference, for art review on a machine without D3D. Render a
 // fixed view or stream a full revolution or a posture cycle as RGB24.
-#include "../src/npr/view.hpp"
+#include "../src/npr/contact.hpp"
 #include "../src/npr/rig.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -28,7 +28,7 @@ class Frame {
     std::vector<Vec> colour;
     std::vector<float> depth;
     struct Point {Vec p,n;float height;};
-    void triangle(const Vertex* v,const uint32_t* i,const Point* points,float blink) {
+    void triangle(const Vertex* v,const uint32_t* i,const Point* points,const Posture& pose) {
         auto a=points[i[0]],b=points[i[1]],c=points[i[2]];
         Vec ab=b.p-a.p,ac=c.p-a.p;
         float det=ab.x*ac.y-ab.y*ac.x;
@@ -48,7 +48,7 @@ class Frame {
             depth[at]=z;
             colour[at]=coat(A.p*l+B.p*u+C.p*t,unit(a.n*l+b.n*u+c.n*t),
                             A.u*l+B.u*u+C.u*t,A.v*l+B.v*u+C.v*t,int(A.paint),
-                            a.height*l+b.height*u+c.height*t,blink);
+                            a.height*l+b.height*u+c.height*t,pose.blink,pose.attention);
         }
     }
 public:
@@ -66,10 +66,14 @@ public:
         Surface surface;
         deform(mesh,pose,surface);
         int height=width*34/40,top=(h-height)/2;
-        for(int y=0;y<height;y++) for(int x=0;x<width;x++){
-            float d=sq((x*400.f/width-200)/120)+sq((y*340.f/height-319)/16);
+        Shadows shadows(view,pose);
+        for(int y=height*28/34;y<height;y++) for(int x=0;x<width;x++){
+            float px=(x+.5f)*400/width,py=(y+.5f)*340/height;
+            float transmission=1;
+            for(auto s:shadows.spot)
+                transmission*=1-spotAlpha(px-s.x,py-s.y,s.radius,s.opacity);
             auto& paper=colour[(y+top)*w+x+left];
-            paper=paper*(1-.18f*std::max(0.f,1-d));
+            paper=paper*(1-(1-transmission)*floorFade(py));
         }
         std::vector<Point> projected;
         for(auto& v:surface){
@@ -78,7 +82,7 @@ public:
             projected.push_back({p,view.rotate(v.n),v.p.y});
         }
         for(size_t i=0;i<mesh.indices.size();i+=3)
-            triangle(mesh.vertices.data(),mesh.indices.data()+i,projected.data(),pose.blink);
+            triangle(mesh.vertices.data(),mesh.indices.data()+i,projected.data(),pose);
     }
     bool write(int samples) const {
         std::vector<unsigned char> row;

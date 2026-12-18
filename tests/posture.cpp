@@ -87,7 +87,8 @@ static void timing(const Posture& p,int frame) {
                          "tail tip follows the base too closely");
     if(frame==264) check(p.shoulder>p.hip+.16f,"chest must rise before the hips");
     if(frame==624) check(p.hip+.12f<p.shoulder,"forelegs should brace during sitting");
-    TailBend tail(p);
+    Skeleton rig;
+    TailBend tail(p,rig);
     float length=0;
     for(int i=1;i<=tailRows;i++){
         Vec d=tail.rows[i].center-tail.rows[i-1].center;

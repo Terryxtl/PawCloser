@@ -1,5 +1,5 @@
 #pragma once
-#include "view.hpp"
+#include "contact.hpp"
 #include "rig.hpp"
 #include "npr_shader.hpp"
 #include <d3d11.h>
@@ -13,10 +13,10 @@ namespace paw::npr {
 using Microsoft::WRL::ComPtr;
 class Renderer {
     ComPtr<ID3D11DeviceContext> ctx;
-    ComPtr<ID3D11VertexShader> vs;
-    ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11VertexShader> vs,groundVS;
+    ComPtr<ID3D11PixelShader> ps,groundPS;
     ComPtr<ID3D11InputLayout> layout;
-    struct Uniforms {View view;float blink,padding[3];};
+    struct Uniforms {View view;float blink,attention,padding[2];Shadows shadows;};
     Mesh mesh=Sculpt{}.build();
     Surface surface;
     ComPtr<ID3D11Buffer> vertices,skin,indices,camera;
@@ -93,7 +93,12 @@ public:
         buffer(D3D11_BIND_VERTEX_BUFFER,UINT(mesh.vertices.size()*sizeof(Vertex)),mesh.vertices.data(),&vertices);
         buffer(D3D11_BIND_VERTEX_BUFFER,UINT(mesh.vertices.size()*sizeof(SurfacePoint)),nullptr,&skin);
         buffer(D3D11_BIND_INDEX_BUFFER,UINT(count*sizeof(uint32_t)),mesh.indices.data(),&indices);
-        static_assert(sizeof(Uniforms)==32);
+        auto floorVertex=compile("vsGround","vs_4_0"),floorPixel=compile("psGround","ps_4_0");
+        require(device->CreateVertexShader(floorVertex->GetBufferPointer(),floorVertex->GetBufferSize(),
+                                           nullptr,&groundVS));
+        require(device->CreatePixelShader(floorPixel->GetBufferPointer(),floorPixel->GetBufferSize(),
+                                          nullptr,&groundPS));
+        static_assert(offsetof(Uniforms,shadows)==32 && sizeof(Uniforms)==112);
         buffer(D3D11_BIND_CONSTANT_BUFFER,sizeof(Uniforms),nullptr,&camera);
         D3D11_RASTERIZER_DESC rs{};
         rs.FillMode=D3D11_FILL_SOLID;rs.CullMode=D3D11_CULL_BACK;
@@ -110,16 +115,21 @@ public:
         ctx->OMSetRenderTargets(1,target.GetAddressOf(),depth.Get());
         ctx->RSSetViewports(1,&viewport);
         ctx->RSSetState(raster.Get());
-        const Uniforms uniforms{view,pose.blink,{}};
+        const Uniforms uniforms{view,pose.blink,pose.attention,{},Shadows(view,pose)};
         ctx->UpdateSubresource(camera.Get(),0,nullptr,&uniforms,0,0);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->IASetInputLayout(nullptr);
+        ctx->VSSetConstantBuffers(0,1,camera.GetAddressOf());
+        ctx->PSSetConstantBuffers(0,1,camera.GetAddressOf());
+        ctx->VSSetShader(groundVS.Get(),nullptr,0);
+        ctx->PSSetShader(groundPS.Get(),nullptr,0);
+        ctx->Draw(3,0);
         UINT strides[]={sizeof(Vertex),sizeof(SurfacePoint)},offsets[]={0,0};
         ID3D11Buffer* streams[]={vertices.Get(),skin.Get()};
         ctx->IASetInputLayout(layout.Get());
         ctx->IASetVertexBuffers(0,2,streams,strides,offsets);
         ctx->IASetIndexBuffer(indices.Get(),DXGI_FORMAT_R32_UINT,0);
-        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs.Get(),nullptr,0);
-        ctx->VSSetConstantBuffers(0,1,camera.GetAddressOf());
         ctx->PSSetShader(ps.Get(),nullptr,0);
         ctx->DrawIndexed(count,0,0);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);

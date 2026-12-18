@@ -18,11 +18,17 @@ struct Posture {
     float reach=0,hip=0,chest=0,head=0,shoulder=0,drive=0;
     float lean=0,nod=0,balance=0;
     std::array<TailJoint,6> tail{};
+    std::array<float,2> ears{};
+    float attention=0;
     double distance=0;
     float phase=0,breath=0,blink=0;
     // Fore left/right, hind left/right, in the travelling turntable frame.
     std::array<Vec,4> paw={Vec{-21,12,67},{21,12,67},{-56,11,35},{56,11,35}};
 };
+
+inline float clearance(const Posture& pose,int foot) {
+    return std::max(0.f,pose.paw[foot].y-(foot<2?12.f:11.f));
+}
 
 class Animator {
     static constexpr int hz=240;
@@ -64,6 +70,17 @@ class Animator {
         }
     };
     Channel reach,hip,chest,head,shoulder,drive,lean,nod,balance;
+    Channel ear[2],eyes;
+    static constexpr int cueEnd=96;
+    int cueTick=cueEnd;
+    // Acknowledgement is independent of dispatch, including during braking.
+    // Restart the cue on a new request, preserving each spring's velocity.
+    void acknowledge() {
+        current.attention=eyes.follow(cueTick<36?1.f:0.f,55);
+        current.ears[0]=ear[0].follow(cueTick<40?1.f:0.f,38);
+        current.ears[1]=ear[1].follow(cueTick>=7 && cueTick<46?.88f:0.f,34);
+        if(cueTick<cueEnd) ++cueTick;
+    }
     struct TailSpring {Channel unfold,lift,sweep,curl;};
     std::array<TailSpring,6> springs{};
     float elapsed=2,startReach=0,startHip=0,startShoulder=0;
@@ -210,6 +227,7 @@ class Animator {
             requested=clock<11*hz/10?Action::Sit:clock<4*hz?Action::Lie:
                       clock<8*hz?Action::Crawl:clock<10*hz?Action::Stand:Action::Sit;
         }
+        acknowledge();
         dispatch();
         if(segment==Segment::Hold) restarting=false;
         else ++ticks;
@@ -292,16 +310,19 @@ public:
     bool completed() const {return finished;}
     bool cycling() const {return automatic;}
     void select(Action a) {
+        if(a!=requested || automatic) cueTick=0;
         automatic=restarting=false;
         requested=a;
     }
     void cycle() {
+        if(!automatic || requested!=Action::Sit) cueTick=0;
         automatic=restarting=true;
         requested=Action::Sit;
         clock=0;
     }
     bool active() const {
         if(automatic || requested!=goal || segment!=Segment::Hold) return true;
+        if(cueTick<cueEnd || previous.attention || previous.ears[0] || previous.ears[1]) return true;
         if(previous.breath!=0 || previous.blink!=0) return true;
         float ext=goal==Action::Sit?0.f:1.f;
         if(previous.reach!=ext || previous.chest!=ext || previous.head!=ext ||
@@ -329,6 +350,8 @@ public:
         for(size_t i=0;i<p.tail.size();i++)
             for(auto k:{&TailJoint::unfold,&TailJoint::lift,&TailJoint::sweep,&TailJoint::curl})
                 p.tail[i].*k+=(current.tail[i].*k-p.tail[i].*k)*t;
+        p.attention+=(current.attention-p.attention)*t;
+        for(int i=0;i<2;i++) p.ears[i]+=(current.ears[i]-p.ears[i])*t;
         p.phase+=std::remainder(current.phase-p.phase,1.f)*t;
         p.distance+=(current.distance-p.distance)*t;
         for(int i=0;i<4;i++) p.paw[i]=blend(previous.paw[i],current.paw[i],t);
