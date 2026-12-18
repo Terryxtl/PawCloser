@@ -17,7 +17,7 @@ inline void pawTip(Canvas& c,const Palette& p,Point at,double angle,double scale
 }
 inline void body(Canvas& c,Coat coat,const Pose& s) {
     auto p=palette(coat);
-    auto g=c.group(s.chest,0,1+.48*s.near,1+s.breath*.021);
+    auto g=c.group(s.chest,0,1+.24*s.near,1+s.breath*.021);
     // Follow the longer hind leg through weight transfer without moving
     // the planted foot or stretching the shoulders.
     double reach=std::clamp(std::max(s.feet[0].y,s.feet[1].y)-s.chest.y-76.,0.,42.);
@@ -30,8 +30,8 @@ inline void body(Canvas& c,Coat coat,const Pose& s) {
 }
 inline void collar(Canvas& c,Coat coat,const Pose& s) {
     auto p=palette(coat);
-    auto g=c.group(s.chest,0,1+.48*s.near,1+s.breath*.021);
-    auto bib=c.group({s.turn*25,26*s.near*s.near},0,(1-.57*std::abs(s.turn))*(1+.38*s.near),1+.72*s.near);
+    auto g=c.group(s.chest,0,1+.24*s.near,1+s.breath*.021);
+    auto bib=c.group({s.turn*25,10*s.near*s.near},0,(1-.57*std::abs(s.turn))*(1+.38*s.near),1+.72*s.near);
     // The bib wraps under the jaw. An off-centre point and small tufts break
     // the symmetry at the edge where the chest fur changes direction.
     Points bibShape={{-50,-59},{-45,-38},{-31,-22},{-16,-7},
@@ -41,7 +41,7 @@ inline void collar(Canvas& c,Coat coat,const Pose& s) {
             {46,-41},{48,-53},{46,-60},{28,-63},{-25,-66},{-50,-59}};
     c.path(bibShape,Ink{p.bib.bottom,p.bib.top});
     c.path(bibShape,paper());
-    double chin=(s.head.y-s.chest.y-26*s.near*s.near+65*(1+.69*s.near))/(1+.72*s.near);
+    double chin=(s.head.y-s.chest.y-10*s.near*s.near+65*headScale(s))/(1+.72*s.near);
     c.path(bibShape,shade({s.head.x-s.chest.x,chin-3},{69,23},.38,0x633d31));
 }
 inline void tail(Canvas& c,const Palette& p,const Pose& s) {
@@ -132,10 +132,13 @@ inline void cat(Canvas& c,Coat coat,const Pose& s,bool back=false) {
 inline void hands(Canvas& c,Coat coat,const Pose& s) {
     for(int i=0;i<2;i++) {
         auto h=s.hands[i];
-        double weight=std::max(s.contact[i],std::clamp((s.near-.88)*9.,0.,1.));
-        double scale=1+.69*s.near;
         double side=i?1.:-1.;
-        double roll=side*(.17-.13*weight)+.0025*(h.x-s.chest.x-side*44);
+        // Only the palm that has reached the edge takes weight. Keep
+        // its rotation independent of the shoulders once it is planted.
+        double load=std::clamp((s.near-(.85+.08*side))/.06,0.,1.);
+        double weight=std::max(s.contact[i],load);
+        double scale=1+.50*s.near;
+        double roll=side*(.17-.13*weight)+.0025*(h.x-s.chest.x-side*44)*(1-load);
         c.shadow(h+Point{0,scale*16},scale*26,scale*8,.1+.37*weight);
         auto mirror=c.group(h,roll,-side,1);
         pawTip(c,palette(coat),{},0,scale,weight);

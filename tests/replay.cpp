@@ -9,6 +9,7 @@ using namespace paw;
 
 void compare(const Pose& a,const Pose& b){
     CHECK(length(a.head-b.head)<1e-7 && length(a.chest-b.chest)<1e-7);
+    CHECK(std::abs(a.probe-b.probe)<1e-7);
     CHECK(length(a.gaze-b.gaze)<1e-7 && std::abs(a.tilt-b.tilt)<1e-7);
     for(int j=0;j<2;j++){
         CHECK(length(a.hands[j]-b.hands[j])<1e-7);
@@ -51,6 +52,7 @@ void interruptions(){
         auto p=m.state();
         CHECK(317+deskOffset(p)>=std::max(p.feet[0].y,p.feet[1].y)+18);
         if(317+(1-p.near)*72<340) CHECK(deskOffset(p)>=76);
+        CHECK(p.probe>=0 && p.probe<=1 && std::abs(p.probe-last.probe)<.05);
         CHECK(std::isfinite(p.head.x) && p.hands[0].x<p.hands[1].x);
         CHECK(length(last.feet[0]-p.feet[0])<1e-8 || length(last.feet[1]-p.feet[1])<1e-8);
         maxHead=std::max(maxHead,length(p.head-last.head));
@@ -123,6 +125,40 @@ void deskContacts() {
     CHECK(length(m.state().head-ledge.head)>4);
     for(int i=0;i<2;i++) CHECK(length(m.state().hands[i]-ledge.hands[i])<.02);
 }
+void approachPosture() {
+    Motion m;
+    m.beckon({0,0});
+    auto advanceTenths=[&](int tenths) {
+        for(int i=0;i<tenths;i++) m.advance(.1);
+        return m.state();
+    };
+    auto crouch=advanceTenths(12);
+    auto reach=advanceTenths(4);
+    CHECK(reach.chest.y<crouch.chest.y-8);
+    CHECK(reach.hands[0].y-reach.chest.y>70);
+    auto other=advanceTenths(2);
+    CHECK(other.hands[1].y-other.hands[0].y>20);
+    auto first=advanceTenths(4);
+    CHECK(std::abs(ledgeY(first)-first.hands[0].y-16)<1);
+    CHECK(first.hands[0].y-first.hands[1].y>20);
+
+    // With the pointer still, the chin should clear the ledge, come
+    // forward briefly, then rise again without displacing either palm.
+    auto planted=advanceTenths(4);
+    auto sniff=advanceTenths(5);
+    auto upright=advanceTenths(8);
+    CHECK(planted.near>.999 && upright.near>.999);
+    CHECK(headScale(sniff)>headScale(planted)+.14);
+    CHECK(sniff.head.y>upright.head.y+15);
+    CHECK(ledgeY(upright)-upright.head.y-67*headScale(upright)>70);
+    m.aim({1,1});
+    auto down=advanceTenths(10);
+    m.aim({-1,-1});
+    auto up=advanceTenths(9);
+    CHECK(down.probe>up.probe+.4);
+    for(auto pose:{sniff,upright,down,up})
+        for(int i=0;i<2;i++) CHECK(length(pose.hands[i]-planted.hands[i])<.05);
+}
 void reelCoverage() {
     Reel reel;
     bool blink=false,rest=false,release=false,movingWindow=false;
@@ -148,6 +184,7 @@ void reelCoverage() {
     CHECK(length(reel.window)<.01 && last<.001 && !reel.cat.approaching());
 }
 int main(){
+    approachPosture();
     reelCoverage();
     deskContacts();
     auto base=replay(240);

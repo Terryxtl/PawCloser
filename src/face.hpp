@@ -87,7 +87,7 @@ inline void whiskers(Canvas& c,const Pose& s,double side) {
 }
 inline void face(Canvas& c,Coat coat,const Pose& s,bool back=false) {
     auto p=palette(coat);
-    double lean=1+s.near*.69;
+    double lean=headScale(s);
     double squash=.008*s.breath+.015*std::max(s.contact[0],s.contact[1]);
     auto head=c.group(s.head,s.tilt,lean*(1+squash*.46),lean*(1-squash));
     double turn=s.turn;

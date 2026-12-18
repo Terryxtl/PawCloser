@@ -54,7 +54,7 @@ inline Pose interpolate(const Pose& a,const Pose& b,double f) {
     r.head=mix(a.head,b.head,f);
     r.chest=mix(a.chest,b.chest,f);
     for(auto prop:{&Pose::tilt,&Pose::ear,&Pose::blink,&Pose::curiosity,
-                   &Pose::near,&Pose::breath,&Pose::turn,&Pose::whisker})
+                   &Pose::near,&Pose::probe,&Pose::breath,&Pose::turn,&Pose::whisker})
         r.*prop=lerp(a.*prop,b.*prop,f);
     for(int i=0;i<2;i++) {
         r.hands[i]=mix(a.hands[i],b.hands[i],f);
@@ -69,7 +69,8 @@ class Motion {
     double carry=0,time=0,phase=0,hold=0;
     Point target{};
     Tracker eyes{{-.27,0},{.91,0}},head{{-.27,0},{.91,0}};
-    Spring shift,nod;
+    Spring shift,nod,probe;
+    double atEdge=0;
     Spring tapping{1,0},attention,lift,lean,walk,whisker,tail[5];
     Stride stride;
     Pose prev,current;
@@ -128,22 +129,31 @@ class Motion {
         p.ear=focus*(.66+.43*perk)+.052*p.breath;
         double cock=ramp(phase,.55,.94)*(1-ramp(phase,1.15,1.63));
         p.tilt=lean.follow((-.35+.065*h.x)*cock+.115*h.x*focus+
-                           .042*weight+.018*p.breath-.102*close,17,dt);
+                           .042*weight+.018*p.breath-.025*close,17,dt);
         p.whisker=whisker.follow(.035*p.breath+.025*lean.v+.048*weight,12,dt);
         double t=std::fmod(time,8.83);
         auto blink=[](double u) {return ramp(u,0,.071)*(1-ramp(u,.087,.204));};
         p.blink=blink(t-3.41)+blink(t-7.86)+.71*blink(t-8.17);
         double arc=std::sin(run*3.14159265);
-        double x=200+run*h.x*10+arc*33;
-        double sway=arc*std::sin(time*21);
-        double bob=arc*2.3*std::cos(time*42);
-        // Shift shoulders first, then settle onto the edge with a slight nod.
+        double x=200+run*h.x*10+arc*26;
+        // Tie the shoulder swing to travel, including mid-step reversals.
+        double strideAngle=run*6*3.14159265;
+        double sway=arc*std::sin(strideAngle);
+        double bob=arc*2.3*std::cos(2*strideAngle);
+        // Push up from the brief crouch. After both paws land, bring the
+        // nose forward independently of the planted paws and the desk.
         double gather=ramp(phase,.94,1.18)*(1-ramp(phase,1.18,1.49));
-        double settle=ramp(run,.76,.93)*(1-close);
-        p.chest={x+3.4*weight+3*sway,214+close*52+run*32+bob+1.3*p.breath+2*dip+5*gather};
+        double rise=ramp(phase,1.18,1.56)*(1-ramp(run,.46,.88));
+        atEdge=called && run>.94 ? atEdge+dt : 0;
+        double sniff=ramp(atEdge,.08,.55)*(1-ramp(atEdge,.72,1.38));
+        double inspect=ramp(atEdge,1.4,2.2)*(.36+.31*h.y);
+        p.probe=close*probe.follow(sniff+inspect,15,dt);
+        double settle=ramp(run,.75,.93)*(1-ramp(run,.93,1.));
+        p.chest={x+3.4*weight+3*sway,214+run*35-13*rise+12*p.probe+
+                 bob+1.3*p.breath+2*dip+5*gather+6*settle};
         p.head={x+h.x*6+2*weight+1.6*sway,
-                111+61*run+std::abs(p.tilt)*57+1.25*p.breath+.57*bob+
-                h.y*2.6+2.6*dip+4*gather+10*settle};
+                111+32*run+22*p.probe+std::abs(p.tilt)*(57+35*run)+1.25*p.breath+
+                .57*bob+h.y*2.6+2.6*dip+4*gather+5*settle};
         double signal=std::sin(time*2.42)*10+std::sin(time*4.13)*3+walk.v*7+weight*3;
         for(int i=0;i<5;i++) {
             signal=tail[i].follow(signal,12,dt);
@@ -153,18 +163,24 @@ class Motion {
         // the trailing foot clear of the desk before the camera pulls back.
         double landing=std::clamp(run+.18*walk.v,0.,1.);
         double curve=std::sin(landing*3.14159265);
-        Point floor{200+14*curve,278+landing*98};
-        Point stance{82-18*curve,0};
+        Point floor{200+26*curve,278+landing*98};
+        Point stance{82+8*curve,0};
         stride.step(p.feet,floor-stance,floor+stance,dt);
+        double extend=ramp(phase,1.19,1.61);
+        // Keep the forepaws inside the wider hind stance through the turn.
+        double pawCenter=200+20*arc;
         for(int i=0;i<2;i++) {
             double side=i?1.:-1.;
             p.contact[i]=taps[i].load;
-            double shoulder=side*std::sin(time*21)*arc;
-            Point tucked={x+side*(37+28*arc)+4*shoulder,241+run*53+side*(-8+8*run)+13*shoulder+bob};
-            Point ledge={200+side*72,302+side*1.2};
-            double support=ramp(run,.54+.055*side,.91+.045*side);
-            Point step=mix(tucked,ledge,support);
-            step.y-=std::sin(support*3.14159265)*8;
+            // Alternate long reaches, then hook one paw over the edge
+            // before transferring weight to the other.
+            double shoulder=side*sway;
+            Point stridePaw={pawCenter+side*(37+6*extend+2*arc)+4*shoulder,
+                             241+run*46+16*extend+side*(-8+8*run)+18*shoulder+bob};
+            Point ledge={200+side*82,ledgeY(p)-15+side*1.2};
+            double support=ramp(run,.57+.09*side,.90+.08*side);
+            Point step=mix(stridePaw,ledge,support);
+            step.y-=std::sin(support*3.14159265)*23;
             p.hands[i]=mix(taps[i].hand,step,look);
         }
     }
