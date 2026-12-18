@@ -21,9 +21,16 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
     Animator animator;
     int frame=0;
     constexpr int times[]={160,205,310,335,555,710};
-    for(int step=0;step<14;step++){
+    Workbench desk;
+    for(int step=0;step<16;step++){
         if(step<8) renderer.draw(View(step*pi/4));
-        else {
+        else if(step>=14) {
+            if(step==15) {
+                desk.beckon({.3,-.45});
+                for(int i=0;i<270;i++) desk.advance(1./60);
+            }
+            renderer.draw(0.f,desk.advance(.04));
+        } else {
             while(frame<times[step-8]) {animator.advance(1./60);++frame;}
             renderer.draw(View(0),animator.advance(0));
         }
@@ -31,7 +38,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         context->CopyResource(copy.Get(),surface.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&data));
-        unsigned solid=0,partial=0,shadow=0,gold[2]{},paws[2]{};
+        unsigned solid=0,partial=0,shadow=0,prop=0,gold[2]{},paws[2]{};
         bool valid=true;
         for(UINT y=0;y<d.Height;y++){
             auto row=static_cast<unsigned char*>(data.pData)+data.RowPitch*y;
@@ -46,6 +53,11 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                     continue;
                 }
                 ++solid;
+                // Cream deck at rest, blue-grey screen rim after the approach.
+                if(y>d.Height*4/5 && x>d.Width*3/8 && x<d.Width*5/8) {
+                    if(step==14 && p[2]>170 && p[1]>140 && p[0]>110) ++prop;
+                    if(step==15 && p[0]>p[2]+10 && p[0]>p[1] && p[0]<135) ++prop;
+                }
                 top=std::min(top,y);
                 int side=x>=d.Width/2;
                 if(p[2]>211 && p[1]>138 && p[0]<110 && y<d.Height*4/5) {++gold[side];eyeRows+=y;}
@@ -56,10 +68,11 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         // A standing front view exposes the space between the legs.
         // Check the footprint of the short poses separately from sitting.
         UINT area=d.Width*d.Height;
-        if(step<8 || step==13) valid&=solid>area/5 && solid<area/3;
+        if(step>=14) valid&=prop>area/500 && solid>area/6;
+        else if(step<8 || step==13) valid&=solid>area/5 && solid<area/3;
         else valid&=solid>area/9 && solid<area/5;
         if(renderer.sampleCount()>1) valid&=partial>0;
-        valid&=shadow>0;
+        if(step<14) valid&=shadow>0;
         if(step==0) valid&=gold[0]>30 && gold[1]>30 && paws[0]>80 && paws[1]>80;
         if(step==4) valid&=gold[0]+gold[1]==0;
         if(step==8 || step==9) valid&=top>d.Height*45/100 && top<d.Height*55/100;

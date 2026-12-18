@@ -20,7 +20,7 @@ struct PawFrame {
         float tilt=ease(lift/12)*freedom;
         float p=tilt*std::clamp(a.pitch,-.48f,.48f);
         float r=tilt*std::clamp(a.roll,-.35f,.35f);
-        float h=(.5f+.5f*freedom)*std::clamp(a.yaw,-.65f,.65f);
+        float h=a.anchorYaw+(.5f+.5f*freedom)*std::clamp(a.yaw,-.65f,.65f);
         Vec right{std::cos(h),0,-std::sin(h)},up{0,1,0},ahead{std::sin(h),0,std::cos(h)};
         z=ahead*std::cos(p)-up*std::sin(p);
         Vec normal=up*std::cos(p)+ahead*std::sin(p);

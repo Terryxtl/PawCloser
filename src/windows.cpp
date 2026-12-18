@@ -18,7 +18,7 @@ enum Command : UINT {
     Call=1,Return,Tap,Pass,Reset,Quit,SavePower,Measure,Report,
     AutoGPU=20,FastGPU,LowGPU,SystemGPU,
     Small=30,Normal,Large,
-    Preview=40,Spin,Front,Quarter,Profile,Back,
+    Preview=40,Spin,Front,Quarter,Profile,Back,Workbench3D,
     Cycle=50,Sit,Lie,Crawl,Stand,PauseMotion
 };
 class App {
@@ -32,6 +32,8 @@ class App {
     bool preview=false,spin=true,dirty=true;
     float angle=0;
     npr::Animator animator;
+    npr::Workbench workbench;
+    bool working=false;
     bool paused=false;
     POINT origin{},down{};
     int percent=100;
@@ -81,21 +83,25 @@ class App {
             AppendMenuW(root,MF_STRING|(checked?MF_CHECKED:0),id,label);
         };
         auto sep=[&]{AppendMenuW(root,MF_SEPARATOR,0,nullptr);};
-        item(Preview,L"3D 奶牛猫转台",preview);
-        if(preview) {
+        item(Preview,L"3D 奶牛猫转台",preview && !working);
+        item(Workbench3D,L"3D 互动工作台",working);
+        if(preview && !working) {
             auto chosen=[&](npr::Action a){return !animator.cycling() && animator.target()==a;};
             item(Cycle,L"自动演示动作",animator.cycling());
             item(Sit,L"坐下",chosen(npr::Action::Sit));
             item(Lie,L"趴下",chosen(npr::Action::Lie));
             item(Crawl,L"低身爬行",chosen(npr::Action::Crawl));
             item(Stand,L"站起",chosen(npr::Action::Stand));
-            item(PauseMotion,paused?L"继续演示":L"暂停演示");
+        } else {
+            item(Call,L"凑过来"); item(Return,L"回去工作");
+            item(Tap,working?L"模拟敲键（关闭后握鼠标）":L"模拟敲键",typing);
+        }
+        if(preview) {
+            if(!working) item(PauseMotion,paused?L"继续演示":L"暂停演示");
             sep();
             item(Spin,L"自动旋转",spin);
             item(Front,L"正面");item(Quarter,L"斜侧面");
             item(Profile,L"侧面");item(Back,L"背面");
-        } else {
-            item(Call,L"凑过来"); item(Return,L"回去工作"); item(Tap,L"模拟敲键",typing);
         }
         item(Pass,L"鼠标穿透",pass); item(Reset,L"恢复位置和交互");
         sep();
@@ -119,9 +125,13 @@ class App {
         PostMessageW(hwnd,WM_NULL,0,0);
         dirty=true;
         switch(cmd){
-        case Preview:
-            preview=!preview; spin=false; angle=npr::pi/3; rebuild=true;
+        case Preview: case Workbench3D:
+            preview=!preview || working!=(cmd==Workbench3D);
+            working=preview && cmd==Workbench3D;
+            spin=false; angle=working?0.f:npr::pi/3; rebuild=true;
             paused=false; animator=npr::Animator{};
+            workbench=npr::Workbench{};
+            workbench.setTyping(typing);
             motion.resume(); break;
         case Cycle: animator.cycle(); paused=false; break;
         case Sit: case Lie: case Crawl: case Stand:
@@ -133,9 +143,9 @@ class App {
         case Front: case Quarter: case Profile: case Back:
             angle=cmd==Front?0.f:cmd==Quarter?npr::pi/4:cmd==Profile?npr::pi/2:npr::pi;
             spin=false; break;
-        case Call: motion.beckon(pointer()); break;
-        case Return: motion.retreat(); break;
-        case Tap: typing=!typing; motion.setTyping(typing); break;
+        case Call: if(working) workbench.beckon(pointer()); else motion.beckon(pointer()); break;
+        case Return: if(working) workbench.retreat(); else motion.retreat(); break;
+        case Tap: typing=!typing; motion.setTyping(typing); workbench.setTyping(typing); break;
         case Pass: setPass(!pass); break;
         case Reset: setPass(false); percent=100; home(); break;
         case Measure: metrics.start(); break;
@@ -166,7 +176,7 @@ class App {
             if(pressed){
                 POINT p{};GetCursorPos(&p);
                 int dx=p.x-down.x,dy=p.y-down.y;
-                if(std::abs(dx)+std::abs(dy)>5 && !drag){drag=true;motion.retreat();}
+                if(std::abs(dx)+std::abs(dy)>5 && !drag){drag=true;motion.retreat();workbench.retreat();}
                 if(drag) SetWindowPos(hwnd,nullptr,origin.x+dx,origin.y+dy,0,0,
                                      SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
             }
@@ -174,7 +184,10 @@ class App {
         case WM_CAPTURECHANGED: pressed=false;return 0;
         case WM_LBUTTONUP:
             if(pressed && !drag) {
-                if(preview){paused=!paused;dirty=true;}
+                if(working) {
+                    if(workbench.approaching()) workbench.retreat();
+                    else workbench.beckon(pointer());
+                } else if(preview){paused=!paused;dirty=true;}
                 else if(motion.approaching()) motion.retreat();
                 else motion.beckon(pointer());
             }
@@ -191,7 +204,7 @@ class App {
         }
         case WM_DISPLAYCHANGE: rebuild=true;return 0;
         case WM_POWERBROADCAST:
-            if(w==PBT_APMSUSPEND){metrics.pause();suspended=true;motion.resume();}
+            if(w==PBT_APMSUSPEND){metrics.pause();suspended=true;motion.resume();workbench.retreat();}
             if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
                 suspended=false;motion.resume();rebuild=true;
             }
@@ -229,7 +242,7 @@ public:
                     if(msg.message==WM_QUIT) return 0;
                     TranslateMessage(&msg);DispatchMessageW(&msg);
                 }
-                if(suspended || (preview && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
+                if(suspended || (preview && !working && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
                     metrics.pause();
                     WaitMessage(); last=next=Clock::now(); continue;
                 }
@@ -242,8 +255,12 @@ public:
                 double dt=std::chrono::duration<double>(now-last).count();
                 Pose pose{};
                 npr::Posture posture{};
+                npr::Scene scene;
                 if(preview) {
-                    posture=animator.advance(paused?0.:dt);
+                    if(working) {
+                        workbench.aim(pointer());
+                        scene=workbench.advance(dt);
+                    } else posture=animator.advance(paused?0.:dt);
                     if(spin && !paused) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
                 } else {
                     motion.aim(pointer());
@@ -254,17 +271,17 @@ public:
                 LUID failed{};
                 bool lost=false;
                 if(!rebuild) {
-                    try { graphics->present(pose,angle,posture); }
+                    try { graphics->present(pose,angle,posture,working?&scene:nullptr); }
                     catch(HRESULT) { failed=graphics->id; lost=true; rebuild=true; }
                 }
                 if(rebuild){
                     graphics.reset();
-                    try { graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle,posture); }
+                    try { graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle,posture,working?&scene:nullptr); }
                     catch(HRESULT) {
                         if(!preview) throw;
-                        preview=false;
+                        preview=working=false;
                         graphics=connect(hwnd,pref,saver,nullptr,motion.advance(0),false,0);
-                        MessageBoxW(nullptr,L"3D 转台初始化失败，已返回 2D 工作台。",L"PawCloser",MB_OK);
+                        MessageBoxW(nullptr,L"3D 初始化失败，已返回 2D 工作台。",L"PawCloser",MB_OK);
                     }
                     rebuild=false;
                 }

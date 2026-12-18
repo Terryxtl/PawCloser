@@ -7,6 +7,12 @@ inline double ramp(double x,double a,double b) {
     x=std::clamp((x-a)/(b-a),0.,1.);
     return x*x*(3-2*x);
 }
+// Shared demonstration input. Both renderers choose contacts from this phrase.
+struct Phrase {
+    static constexpr double period=2.62;
+    static constexpr double onset[]={0,.27,.49,.84,1.18,1.39,1.63,1.94};
+    static constexpr Key keys[]={{3,7},{2,3},{2,9},{3,2},{1,8},{2,4},{3,8},{1,3}};
+};
 struct Spring {
     double x=0,v=0;
     // Exact critically damped solution for a target held over dt.
@@ -76,17 +82,15 @@ class Motion {
     // A few short phrases with a longer break. The wrist travels in an arc
     // to a projected key, rests on it, then releases along a different path.
     Stroke stroke(int i,double strength) const {
-        static constexpr double onset[]={0,.27,.49,.84,1.18,1.39,1.63,1.94};
-        static constexpr Key keys[]={{3,7},{2,3},{2,9},{3,2},{1,8},{2,4},{3,8},{1,3}};
         double side=i?1.:-1.;
         Point rest={200+side*(37+1.6*std::sin(time*2.65+i)),230+2*std::cos(time*2.65+i)};
         for(int j=i;j<8;j+=2) {
-            double t=std::remainder(beat-onset[j],2.62);
+            double t=std::remainder(beat-Phrase::onset[j],Phrase::period);
             if(t<-.17 || t>.21) continue;
             double swing=ramp(t,-.17,-.012)*(1-ramp(t,.08,.21));
             double push=ramp(t,-.016,.025)*(1-ramp(t,.057,.099));
             double land=ramp(t,-.116,0)*(1-ramp(t,.069,.201));
-            Point dest=keys[j].top();
+            Point dest=Phrase::keys[j].top();
             double x=lerp(rest.x,dest.x,swing);
             double y=lerp(rest.y,dest.y-17,land)+push*4.3;
             double recoil=ramp(t,-.17,-.112)*(1-ramp(t,-.112,-.04))+
@@ -109,7 +113,7 @@ class Motion {
         p.near=run;
         p.breath=std::sin(time*2.65);
         // A key already in flight gets to release. No queued strikes on return.
-        if(typing && phase<.26) beat=std::fmod(beat+dt,2.62);
+        if(typing && phase<.26) beat=std::fmod(beat+dt,Phrase::period);
         double intensity=tapping.follow(typing && !called?1:0,26,dt);
         Stroke taps[]={stroke(0,intensity),stroke(1,intensity)};
         double weight=shift.follow(taps[1].load-taps[0].load,19,dt);

@@ -77,9 +77,11 @@ public:
         scale=w/400.;
         check(composition->Commit());
     }
-    void present(const Pose& pose,float angle,const npr::Posture& posture) {
+    void present(const Pose& pose,float angle,const npr::Posture& posture,
+                 const npr::Scene* desk=nullptr) {
         if(model) {
-            model->draw(npr::View(angle),posture);
+            if(desk) model->draw(angle,*desk);
+            else model->draw(npr::View(angle),posture);
             check(swap->Present(1,0));
             return;
         }
@@ -93,7 +95,8 @@ public:
 };
 inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
                                          const LUID* lost,const Pose& pose,
-                                         bool preview,float angle,const npr::Posture& posture={}) {
+                                         bool preview,float angle,const npr::Posture& posture={},
+                                         const npr::Scene* desk=nullptr) {
     ComPtr<IDXGIFactory2> factory;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
     ComPtr<IDXGIFactory6> modern;
@@ -137,7 +140,7 @@ inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
             else if(pref!=Preference::System && a.type!=GPU::Unknown && (a.type==GPU::Integrated)!=low)
                 graphics->description+=L" · 未发现首选类型";
             graphics->open(hwnd,factory.Get(),gpu,r.right,r.bottom,preview);
-            graphics->present(pose,angle,posture);
+            graphics->present(pose,angle,posture,desk);
             return graphics;
         } catch(HRESULT hr) {error=hr;fallback=true;}
     }

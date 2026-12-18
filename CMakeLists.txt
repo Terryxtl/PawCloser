@@ -34,6 +34,8 @@ add_executable(skinning_test tests/skinning.cpp)
 add_test(NAME skinning COMMAND skinning_test)
 add_executable(ik_test tests/ik.cpp)
 add_test(NAME ik COMMAND ik_test)
+add_executable(workbench_test tests/workbench.cpp)
+add_test(NAME workbench COMMAND workbench_test)
 
 if(WIN32)
   # Embed the exact shader sources. No artwork or loose HLSL files to deploy.

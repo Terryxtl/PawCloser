@@ -178,12 +178,13 @@ struct PosedLimb {
     Limb profile;
     Vec toeDelta[4];
     int foot;
+    float travel;
 
     PosedLimb(const Posture& pose,int i,Skeleton& rig):
-        ik(pose,i),profile(i<2,ik.sole+Vec{0,i<2?12.f:11.f,0},ik.cap),foot(i) {
+        ik(pose,i),profile(i<2,ik.sole+Vec{0,i<2?12.f:11.f,0},ik.cap),foot(i),travel(pose.articulation[i].travel) {
         auto& rows=profile.rows;
         float scale=i<2?1.f:11.f/12;
-        float load=1-ease(ik.sole.y/6);
+        float load=1-ease((ik.sole.y-pose.articulation[i].support)/6);
         auto joints=rig.joint+bones::leg(i);
         joints[0]=ik.cap;
         joints[1]=ik.root;
@@ -266,6 +267,10 @@ struct PosedLimb {
         Vec p=profile.point(b.ring,v.u,v.v);
         constexpr int stop=bones::legRows[3];
         if(b.ring>=stop) return p;
+        // A single cap sinks under the pad centre. Support the wider rim
+        // on the surrounding deck, leaving the toe controls free to flex.
+        if(travel>0 && b.ring>0 && b.ring<4)
+            p.y=std::max(p.y,ik.sole.y+travel+.1f*b.ring);
         Vec local=p-ik.sole;
         if(b.ring<8 && b.forward>.5f && b.ring>0) {
             auto w=bones::limb(foot,b);
@@ -288,8 +293,10 @@ inline void deform(const Mesh& mesh,const Posture& pose,Surface& out,Skeleton& r
     PosedLimb limbs[]={{pose,0,rig},{pose,1,rig},{pose,2,rig},{pose,3,rig}};
     TailBend tail(pose,rig);
     Ears ears(pose);
+    float c=std::cos(pose.yaw),s=std::sin(pose.yaw);
     auto face=[&](Vec p) {
-        return skull+neck({.76f*p.x,.75f*(p.y-201),.68f*(p.z-21)});
+        Vec q=neck({.76f*p.x,.75f*(p.y-201),.68f*(p.z-21)});
+        return skull+Vec{c*q.x+s*q.z,q.y,c*q.z-s*q.x};
     };
     rig.joint[bones::head]=skull;
     for(int i=0;i<2;i++){

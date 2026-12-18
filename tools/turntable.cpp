@@ -1,7 +1,7 @@
 // Offline reference, for art review on a machine without D3D. Render a
 // fixed view or stream a full revolution or a posture cycle as RGB24.
-#include "../src/npr/contact.hpp"
-#include "../src/npr/rig.hpp"
+#include "../src/npr/stage.hpp"
+#include "reel.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -44,11 +44,11 @@ class Frame {
             if(u<0||t<0||l<0) continue;
             int at=y*w+x;
             float z=a.p.z+ab.z*u+ac.z*t;
-            if(z>=depth[at]) continue;
+            if(z<0 || z>=depth[at]) continue;
             depth[at]=z;
             colour[at]=coat(A.p*l+B.p*u+C.p*t,unit(a.n*l+b.n*u+c.n*t),
                             A.u*l+B.u*u+C.u*t,A.v*l+B.v*u+C.v*t,int(A.paint),
-                            a.height*l+b.height*u+c.height*t,pose.blink,pose.attention);
+                            a.height*l+b.height*u+c.height*t,pose.blink,pose.attention,pose.gazeX,pose.gazeY);
         }
     }
 public:
@@ -65,9 +65,13 @@ public:
     void render(const Mesh& mesh,View view,int left,int width,const Posture& pose={}){
         Surface surface;
         deform(mesh,pose,surface);
-        int height=width*34/40,top=(h-height)/2;
-        Shadows shadows(view,pose);
-        for(int y=height*28/34;y<height;y++) for(int x=0;x<width;x++){
+        draw(mesh,surface,view,left,width,pose,Shadows(view,pose));
+    }
+    void draw(const Mesh& mesh,const Surface& surface,View view,int left,int width,
+              const Posture& pose,const Shadows& shadows,int dy=0) {
+        int height=width*34/40,top=(h-height)/2+dy;
+        for(int y=height*22/34;y<height;y++) for(int x=0;x<width;x++){
+            if(y+top<0 || y+top>=h || x+left<0 || x+left>=w) continue;
             float px=(x+.5f)*400/width,py=(y+.5f)*340/height;
             float transmission=1;
             for(auto s:shadows.spot)
@@ -106,6 +110,28 @@ int main(int argc,char** argv) {
 #ifdef _WIN32
     if(_setmode(_fileno(stdout),_O_BINARY)==-1) return 1;
 #endif
+    if(argc>1 && std::string(argv[1])=="--bench") {
+        int scale=argc>2?std::atoi(argv[2]):100;
+        int bg=argc>3?std::atoi(argv[3]):0;
+        float angle=(argc>4?float(std::atof(argv[4])):0)*pi/180;
+        if(scale<10 || scale>300 || scale%10 || bg<0 || bg>2 || !std::isfinite(angle)) return 2;
+        constexpr int aa=2;
+        Frame frame(scale*4*aa,scale*34/10*aa);
+        Stage stage;
+        Surface skin;
+        paw::Performance<Workbench> reel;
+        for(int i=0;i<reel.frames;i++) {
+            auto scene=reel.next();
+            auto view=Stage::camera(angle,scene);
+            auto shadows=stage.compose(view,scene,skin);
+            frame.background(bg);
+            int dx=int(std::round(reel.window.x*scale*aa/100));
+            int dy=int(std::round(reel.window.y*scale*aa/100));
+            frame.draw(stage.batch,skin,view,dx,scale*4*aa,scene.pose,shadows,dy);
+            if(!frame.write(aa)) return 1;
+        }
+        return 0;
+    }
     Mesh mesh=Sculpt{}.build();
     if(argc==2 && std::string(argv[1])=="--scales"){
         constexpr int aa=4;

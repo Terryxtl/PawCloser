@@ -25,7 +25,7 @@ inline constexpr float pi=3.14159265f;
 
 // Paint selects a region in the single coat shader. u,v stay attached to
 // the surface, including the eye domes, ears and curved tail.
-enum Paint { Foreleg, Hindleg, Head, Bib, Ear, Eye, Nose, Whisker, Tail };
+enum Paint { Foreleg, Hindleg, Head, Bib, Ear, Eye, Nose, Whisker, Tail, Prop };
 struct Vertex { Vec p,n; float u,v,paint; };
 enum class Part { Torso, Thigh, Arm, Curl, Skull };
 struct Binding { Part part; int side; int ring=0; float radial=0,forward=0; };

@@ -4,12 +4,13 @@
 namespace paw {
 // A continuous performance driven only by the same public inputs as the
 // desktop host. No pose overrides, cuts, or changes to the simulation clock.
-struct Reel {
+template<class Controller>
+struct Performance {
     static constexpr int fps=60, frames=25*fps;
-    Motion cat;
+    Controller cat;
     int frame=0;
     Point window{};
-    Pose next() {
+    auto next() {
         double t=double(frame)/fps;
         switch(frame) {
             case 138: cat.setTyping(false); break;
@@ -37,6 +38,7 @@ struct Reel {
         return cat.advance(1./fps);
     }
 };
+using Reel=Performance<Motion>;
 inline void drawReel(Canvas& canvas,const Reel& reel,const Pose& pose,double scale) {
     auto move=canvas.group(reel.window*scale,0,scale,scale);
     canvas.clipBottom(340);

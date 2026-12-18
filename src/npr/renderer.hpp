@@ -1,6 +1,5 @@
 #pragma once
-#include "contact.hpp"
-#include "rig.hpp"
+#include "stage.hpp"
 #include "npr_shader.hpp"
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -16,8 +15,8 @@ class Renderer {
     ComPtr<ID3D11VertexShader> vs,groundVS;
     ComPtr<ID3D11PixelShader> ps,groundPS;
     ComPtr<ID3D11InputLayout> layout;
-    struct Uniforms {View view;float blink,attention,padding[2];Shadows shadows;};
-    Mesh mesh=Sculpt{}.build();
+    struct Uniforms {View view;float blink,attention,gazeX,gazeY;Shadows shadows;};
+    Stage stage;
     Surface surface;
     ComPtr<ID3D11Buffer> vertices,skin,indices,camera;
     ComPtr<ID3D11RasterizerState> raster;
@@ -33,7 +32,7 @@ class Renderer {
         const std::string source=
 #define PAINT_ID(x) "static const int " #x "=" + std::to_string(x) + ";\n" +
             PAINT_ID(Foreleg) PAINT_ID(Hindleg) PAINT_ID(Head) PAINT_ID(Bib) PAINT_ID(Ear)
-            PAINT_ID(Eye) PAINT_ID(Nose) PAINT_ID(Whisker) PAINT_ID(Tail)
+            PAINT_ID(Eye) PAINT_ID(Nose) PAINT_ID(Whisker) PAINT_ID(Tail) PAINT_ID(Prop)
 #undef PAINT_ID
             shader;
         ComPtr<ID3DBlob> code,errors;
@@ -82,6 +81,7 @@ public:
             {"TEXCOORD",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,u),D3D11_INPUT_PER_VERTEX_DATA,0}};
         require(device->CreateInputLayout(format,4,vertex->GetBufferPointer(),vertex->GetBufferSize(),&layout));
 
+        auto& mesh=stage.batch;
         count=UINT(mesh.indices.size());
         auto buffer=[&](UINT bind,UINT size,const void* data,ID3D11Buffer** result){
             D3D11_BUFFER_DESC desc{};
@@ -107,15 +107,25 @@ public:
         require(device->CreateRasterizerState(&rs,&raster));
     }
     void draw(const View& view,const Posture& pose={}) {
-        deform(mesh,pose,surface);
-        ctx->UpdateSubresource(skin.Get(),0,nullptr,surface.data(),0,0);
+        deform(stage.cat,pose,surface);
+        submit(view,pose,Shadows(view,pose),UINT(stage.cat.indices.size()));
+    }
+    void draw(float angle,const Scene& scene) {
+        auto view=Stage::camera(angle,scene);
+        auto shadows=stage.compose(view,scene,surface);
+        submit(view,scene.pose,shadows,count);
+    }
+private:
+    void submit(const View& view,const Posture& pose,Shadows shadows,UINT elements) {
+        D3D11_BOX region{0,0,0,UINT(surface.size()*sizeof(SurfacePoint)),1,1};
+        ctx->UpdateSubresource(skin.Get(),0,&region,surface.data(),0,0);
         const float clear[4]{};
         ctx->ClearRenderTargetView(target.Get(),clear);
         ctx->ClearDepthStencilView(depth.Get(),D3D11_CLEAR_DEPTH,1.f,0);
         ctx->OMSetRenderTargets(1,target.GetAddressOf(),depth.Get());
         ctx->RSSetViewports(1,&viewport);
         ctx->RSSetState(raster.Get());
-        const Uniforms uniforms{view,pose.blink,pose.attention,{},Shadows(view,pose)};
+        const Uniforms uniforms{view,pose.blink,pose.attention,pose.gazeX,pose.gazeY,shadows};
         ctx->UpdateSubresource(camera.Get(),0,nullptr,&uniforms,0,0);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->IASetInputLayout(nullptr);
@@ -131,7 +141,7 @@ public:
         ctx->IASetIndexBuffer(indices.Get(),DXGI_FORMAT_R32_UINT,0);
         ctx->VSSetShader(vs.Get(),nullptr,0);
         ctx->PSSetShader(ps.Get(),nullptr,0);
-        ctx->DrawIndexed(count,0,0);
+        ctx->DrawIndexed(elements,0,0);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
         if(msaa) ctx->ResolveSubresource(output.Get(),0,msaa.Get(),0,DXGI_FORMAT_B8G8R8A8_UNORM);
     }

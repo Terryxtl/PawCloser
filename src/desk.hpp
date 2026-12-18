@@ -19,10 +19,13 @@ struct Key {
     int row,col;
     double unit() const { return 11.6-.39*row; }
     double halfWidth() const { return unit()*deck[row].widths[col]*.5-.48; }
-    Point top() const {
+    double centerUnits() const {
         double center=deck[row].widths[col]*.5;
         for(int i=0;i<col;i++) center+=deck[row].widths[i];
-        return {195+(7.5-center)*unit(),302.-8.45*row+.11*row*row};
+        return center;
+    }
+    Point top() const {
+        return {195+(7.5-centerUnits())*unit(),302.-8.45*row+.11*row*row};
     }
 };
 inline void cap(Canvas& c,Key k,double pressure) {

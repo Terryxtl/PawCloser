@@ -18,6 +18,9 @@ struct TailJoint {
 struct ToeControl {float curl=0,splay=0;};
 struct PawControl {
     float pitch=0,yaw=0,roll=0;
+    float anchorYaw=0; // World-space stance correction, independent of wrist flexion.
+    float support=0; // Height of the current contact surface.
+    float travel=0;  // Clearance needed over neighbouring keys.
     float hock=0; // Hind only: angle between the femur and metatarsus.
     std::array<ToeControl,4> toe{};
 };
@@ -27,6 +30,7 @@ struct Posture {
     std::array<TailJoint,6> tail{};
     std::array<float,2> ears{};
     float attention=0;
+    float yaw=0,gazeX=0,gazeY=0;
     double distance=0;
     float phase=0,breath=0,blink=0;
     std::array<PawControl,4> articulation{};

@@ -30,3 +30,15 @@ Transition ends after the weight shift and destination contacts. Crawl entry is 
 ## Verification
 
 Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after building. In `tests/posture.cpp`, scheduling and interrupt passed for all 12 directions, first and steady strides, braking, and multi-rate replay. In `tests/skinning.cpp`, binding, contacts and response passed, including a stationary wakeup and return to sleep. In `tests/ik.cpp`, fixed lengths and bend directions passed at 240 Hz, along with 320 limit cases and isolated mesh responses for all 16 toes. `LimbVolumes::verify` also checks 16 internal points in 3,200 deformed samples (demo, transitions at 60 Hz and extreme poses). Ray-cast against each leg separately. A whole-body test misses joints hidden in the torso, and fixed lengths alone do not constrain the skin. See [the interruption reel](../../NPR.md#interrupts) to reproduce the manual input trace.
+
+## Workbench contacts
+
+- Status: verified on Linux with GCC 14.2, C++17, Release. Windows integration inspected separately.
+- Last verified revision: d01f2f2d9435b9ed6cbe97bf31a6972b347d8d7f + working-tree changes
+- Evidence: `src/npr/workbench.hpp` · Bench, Route::sample, Workbench::tick, `src/npr/stage.hpp` · Stage::compose, `tests/workbench.cpp` · path, replay, interrupts
+
+The desktop workbench has its own 240 Hz controller. The turntable's Animator still owns the four posture modes. The workbench takes head and eye cues from Motion, starts strikes from Phrase and finishes active keys before leaving. Walk requests change direction at full-stride boundaries. Sample the exact boundary when testing completion, as a screen frame can span it.
+
+Bench uses world coordinates. For stepping, interpolate the old and new **world** anchors before Placement::local, and compensate for root yaw with PawControl::anchorYaw. Keep support height separate from ground clearance. The pad compresses against the raised contact and its rim clears the surrounding keys. Stage::compose applies camera framing only after deform. Use stage.cat for skinning and stage.batch for drawing the assembled scene. The extra vertices are rigid props without bone weights.
+
+Run the workbench test and export `turntable --bench 140 0 90` as described in [NPR.md](../../NPR.md#workbench). The Linux test verifies all eight contacts, mouse and edge anchors, stride drift and six replay rates. Both controllers consume tools/reel.hpp · Performance. The same input timestamps do not imply simultaneous arrival.
