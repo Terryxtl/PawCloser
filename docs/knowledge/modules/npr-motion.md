@@ -1,7 +1,7 @@
 # 3D motion scheduling
 
 - Status: verified on Linux (C++17, Release). Windows menu wiring inspected only.
-- Last verified revision: 427a4be190ec08304a01a017688fd1d1fdd67fd8
+- Last verified revision: 67bcba05bef378d158660b571d691415058d0838
 - Evidence: `src/npr/motion.hpp` · Animator::dispatch, acknowledge, tick, advance, active
 - Callers: `src/windows.cpp` · menu, run and `tools/turntable.cpp` · main
 
@@ -23,10 +23,10 @@ Transition ends after the weight shift and destination contacts. Crawl entry is 
 
 `src/npr/motion.hpp` · `Animator::articulate` samples swing and clearance after all four feet move. `advance` interpolates the channels at render time. To author a separate reach, edit the returned Posture before deformation. Feet 0–3 are fore left, fore right, hind left, hind right. The requested sole is 12 units below the forepaw target or 11 below the hind target. `PawControl` uses radians. Each paw has four toe channels in increasing local X order, including the right paw.
 
-`src/npr/ik.hpp` · `LegIK` solves in model space. The hind chain combines the femur and metatarsus into a virtual link at a controlled angle, solves the triangle against the tibia and separates the two vectors again. The hock bias is bounded to keep the hock behind the target axis even at full extension. `limited` reports a positional correction. Use the resolved `sole` for compression and shadow falloff. `src/npr/contact.hpp` projects it onto Y=0 even during swing.
+`src/npr/ik.hpp` · `LegIK` solves in model space. The hind chain combines the femur and metatarsus into a virtual link at a controlled angle, solves the triangle against the tibia and separates the two vectors again. Both hip sockets share the correction from `pelvisCap`. `hockAngle` combines the authored bias with reach-dependent folding. The length ratios 65/70 and 61/65 are checked against the [segment measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC4137248/) documented in NPR.md. `limited` reports a positional correction. Use the resolved `sole` for compression and shadow falloff. `src/npr/contact.hpp` projects it onto Y=0 even during swing.
 
-`src/npr/rig.hpp` · `PosedLimb` records anatomical joints, then blends their transverse displacements into the muscle profile. The row centers can differ from the joint positions. In `src/npr/skeleton.hpp`, `leg(i)+6` is the sole and `toe(i,j)` branches from the pad at `leg(i)+5`. Toe weights depend on ring and angular position. Keep the bottom four rings independent of shoulder reach or the planted tips slide as the torso passes them.
+`src/npr/rig.hpp` · `PosedLimb` records anatomical joints, then `shapeLeg` places the rings in all three coordinates with spacing for deep folds. Keep the rotational blend below legRows[3] so the rotating paw cannot pull the surface off the hock or forearm. In `src/npr/skeleton.hpp`, `leg(i)+6` is the sole and `toe(i,j)` branches from the pad at `leg(i)+5`. Toe weights depend on ring and angular position. Keep the bottom four rings independent of shoulder reach or the planted tips slide as the torso passes them.
 
 ## Verification
 
-Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after building. In `tests/posture.cpp`, scheduling and interrupt passed for all 12 directions, first and steady strides, braking, and multi-rate replay. In `tests/skinning.cpp`, binding, contacts and response passed, including a stationary wakeup and return to sleep. In `tests/ik.cpp`, fixed lengths and bend directions passed at 240 Hz, along with 320 limit cases and isolated mesh responses for all 16 toes. See [the interruption reel](../../NPR.md#interrupts) to reproduce the manual input trace.
+Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after building. In `tests/posture.cpp`, scheduling and interrupt passed for all 12 directions, first and steady strides, braking, and multi-rate replay. In `tests/skinning.cpp`, binding, contacts and response passed, including a stationary wakeup and return to sleep. In `tests/ik.cpp`, fixed lengths and bend directions passed at 240 Hz, along with 320 limit cases and isolated mesh responses for all 16 toes. `LimbVolumes::verify` also checks 16 internal points in 3,200 deformed samples (demo, transitions at 60 Hz and extreme poses). Ray-cast against each leg separately. A whole-body test misses joints hidden in the torso, and fixed lengths alone do not constrain the skin. See [the interruption reel](../../NPR.md#interrupts) to reproduce the manual input trace.
