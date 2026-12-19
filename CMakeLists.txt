@@ -23,6 +23,8 @@ if(WIN32)
   add_executable(render_test tests/render_win.cpp)
   target_link_libraries(render_test PRIVATE d3d11 d2d1 dxgi)
   add_test(NAME render COMMAND render_test)
+  add_executable(benchmark_win_test tests/benchmark_win.cpp)
+  add_test(NAME benchmark_report COMMAND benchmark_win_test)
 endif()
 
 add_executable(turntable tools/turntable.cpp)
@@ -36,6 +38,8 @@ add_executable(ik_test tests/ik.cpp)
 add_test(NAME ik COMMAND ik_test)
 add_executable(workbench_test tests/workbench.cpp)
 add_test(NAME workbench COMMAND workbench_test)
+add_executable(baseline_test tests/baseline.cpp)
+add_test(NAME baseline COMMAND baseline_test)
 
 if(WIN32)
   # Embed the exact shader sources. No artwork or loose HLSL files to deploy.

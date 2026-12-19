@@ -2,6 +2,8 @@
 #include "model.hpp"
 namespace paw::npr {
 struct View {
+    // The tail sweeps behind the face during the close-up at the ledge.
+    static constexpr int depth=640;
     float cosine,sine,tilt,lift;
     explicit View(float angle,float elevation=.115f)
       :cosine(std::cos(angle)),sine(std::sin(angle)),
@@ -12,7 +14,7 @@ struct View {
     }
     Vec project(Vec p) const {
         auto q=rotate(p-Vec{0,150,0});
-        return {200+q.x,170-q.y,256-q.z};
+        return {200+q.x,170-q.y,depth*.5f-q.z};
     }
 };
 } // namespace paw::npr

@@ -2,6 +2,7 @@
 // fixed view or stream a full revolution or a posture cycle as RGB24.
 #include "../src/npr/stage.hpp"
 #include "reel.hpp"
+#include "bench_views.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -24,19 +25,20 @@ static Vec lerp(Vec a,Vec b,float t){return a+(b-a)*t;}
 #include "../src/npr/coat.hlsl"
 
 class Frame {
-    int w,h;
+    int w,h,wallpaper=0;
     std::vector<Vec> colour;
     std::vector<float> depth;
     struct Point {Vec p,n;float height;};
+    int x0=0,x1=0,y0=0,y1=0;
     void triangle(const Vertex* v,const uint32_t* i,const Point* points,const Posture& pose) {
         auto a=points[i[0]],b=points[i[1]],c=points[i[2]];
         Vec ab=b.p-a.p,ac=c.p-a.p;
         float det=ab.x*ac.y-ab.y*ac.x;
         if(det>=-1.e-7f) return;
-        int left=max(0,int(min({a.p.x,b.p.x,c.p.x})));
-        int right=min(w-1,int(max({a.p.x,b.p.x,c.p.x})));
-        int top=max(0,int(min({a.p.y,b.p.y,c.p.y})));
-        int bottom=min(h-1,int(max({a.p.y,b.p.y,c.p.y})));
+        int left=max(x0,int(min({a.p.x,b.p.x,c.p.x})));
+        int right=min(x1-1,int(max({a.p.x,b.p.x,c.p.x})));
+        int top=max(y0,int(min({a.p.y,b.p.y,c.p.y})));
+        int bottom=min(y1-1,int(max({a.p.y,b.p.y,c.p.y})));
         auto& A=v[i[0]];auto& B=v[i[1]];auto& C=v[i[2]];
         for(int y=top;y<=bottom;y++) for(int x=left;x<=right;x++){
             float dx=x+.5f-a.p.x,dy=y+.5f-a.p.y;
@@ -53,14 +55,15 @@ class Frame {
     }
 public:
     Frame(int width,int height):w(width),h(height),colour(w*h),depth(w*h){}
+    Vec paper(int x,int y) const {
+        if(wallpaper==1) return {.137f,.156f,.190f};
+        if(wallpaper==2) return ((x+2*y)/148)%2?Vec{.58f,.685f,.62f}:Vec{.88f,.799f,.689f};
+        return {.912f,.912f,.862f};
+    }
     void background(int bg){
-        std::fill(depth.begin(),depth.end(),512.f);
-        for(int y=0;y<h;y++) for(int x=0;x<w;x++){
-            Vec paper={.912f,.912f,.862f};
-            if(bg==1) paper={.137f,.156f,.190f};
-            if(bg==2) paper=((x+2*y)/148)%2?Vec{.58f,.685f,.62f}:Vec{.88f,.799f,.689f};
-            colour[y*w+x]=paper;
-        }
+        wallpaper=bg;
+        std::fill(depth.begin(),depth.end(),float(View::depth));
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) colour[y*w+x]=paper(x,y);
     }
     void render(const Mesh& mesh,View view,int left,int width,const Posture& pose={}){
         Surface surface;
@@ -70,6 +73,7 @@ public:
     void draw(const Mesh& mesh,const Surface& surface,View view,int left,int width,
               const Posture& pose,const Shadows& shadows,int dy=0) {
         int height=width*34/40,top=(h-height)/2+dy;
+        x0=max(0,left);x1=min(w,left+width);y0=max(0,top);y1=min(h,top+height);
         for(int y=height*22/34;y<height;y++) for(int x=0;x<width;x++){
             if(y+top<0 || y+top>=h || x+left<0 || x+left>=w) continue;
             float px=(x+.5f)*400/width,py=(y+.5f)*340/height;
@@ -87,6 +91,11 @@ public:
         }
         for(size_t i=0;i<mesh.indices.size();i+=3)
             triangle(mesh.vertices.data(),mesh.indices.data()+i,projected.data(),pose);
+        // Apply the same clip and premultiplied edge as the desktop surface.
+        for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++) {
+            float a=edgeCoverage((x-left+.5f)*400/width,(y-top+.5f)*340/height);
+            if(a<1) colour[y*w+x]=lerp(paper(x,y),colour[y*w+x],a);
+        }
     }
     bool write(int samples) const {
         std::vector<unsigned char> row;
@@ -138,6 +147,29 @@ int main(int argc,char** argv) {
             int dy=int(std::round(reel.window.y*scale*aa/100));
             frame.draw(stage.batch,skin,view,dx,scale*4*aa,scene.pose,shadows,dy);
             if(!frame.write(aa)) return 1;
+        }
+        return 0;
+    }
+    if(argc==2 && std::string(argv[1])=="--bench-scales") {
+        constexpr int aa=2;
+        Frame row(1200*aa,476*aa);
+        Study study;
+        Stage stage;
+        Surface surface;
+        int tick=0,bg=0;
+        std::printf("P6\n1200 %d\n255\n",476*int(std::size(views)));
+        for(auto shot:views) {
+            Scene scene;
+            while(tick<shot.frame) {scene=study.advance(1./60); ++tick;}
+            auto view=Stage::camera(shot.angle,scene);
+            auto shadows=stage.compose(view,scene,surface);
+            row.background(bg++%3);
+            int x=20;
+            for(int width:{160,400,560}) {
+                row.draw(stage.batch,surface,view,x*aa,width*aa,scene.pose,shadows);
+                x+=width+20;
+            }
+            if(!row.write(aa)) return 1;
         }
         return 0;
     }

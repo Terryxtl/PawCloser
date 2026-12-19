@@ -66,7 +66,7 @@ int main() {
         View camera(frame*2*pi/480);
         for(auto& a:v){
             Vec q=camera.project(a.p);
-            require(q.x>1 && q.x<399 && q.y>1 && q.y<339 && q.z>0 && q.z<512,"clipped");
+            require(q.x>1 && q.x<399 && q.y>1 && q.y<339 && q.z>0 && q.z<View::depth,"clipped");
             if(frame==480){
                 auto d=q-View(0).project(a.p);
                 require(dot(d,d)<1.e-7f,"loop seam");

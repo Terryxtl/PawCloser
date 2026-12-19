@@ -34,7 +34,7 @@ class Renderer {
             PAINT_ID(Foreleg) PAINT_ID(Hindleg) PAINT_ID(Head) PAINT_ID(Bib) PAINT_ID(Ear)
             PAINT_ID(Eye) PAINT_ID(Nose) PAINT_ID(Whisker) PAINT_ID(Tail) PAINT_ID(Prop)
 #undef PAINT_ID
-            shader;
+            "static const float viewDepth=" + std::to_string(View::depth) + ";\n" + shader;
         ComPtr<ID3DBlob> code,errors;
         HRESULT hr=D3DCompile(source.data(),source.size(),"turntable",nullptr,nullptr,
                               entry,profile,D3DCOMPILE_ENABLE_STRICTNESS,0,&code,&errors);

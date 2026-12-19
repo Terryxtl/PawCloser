@@ -6,6 +6,7 @@
 #include "motion.hpp"
 #include "metrics.hpp"
 #include "graphics.hpp"
+#include "benchmark_win.hpp"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <chrono>
@@ -25,6 +26,7 @@ class App {
     HWND hwnd=nullptr;
     Motion motion;
     Metrics metrics;
+    Benchmark benchmark;
     std::unique_ptr<Graphics> graphics;
     Preference pref=Preference::Auto;
     bool saver=false,typing=true,pass=false,drag=false,pressed=false;
@@ -163,6 +165,17 @@ class App {
     }
     LRESULT event(UINT msg,WPARAM w,LPARAM l) {
         if(msg==taskbar){tray();return 0;}
+        // A user cancellation or environment change invalidates the run.
+        // Never mix a different size, device or power state into a round.
+        if(benchmark.active()) {
+            if(msg==WM_RBUTTONUP || msg==WM_CLOSE || msg==WM_DISPLAYCHANGE ||
+               (msg==trayMessage && l==WM_RBUTTONUP) ||
+               (msg==WM_POWERBROADCAST && (w==PBT_APMSUSPEND || (w==PBT_APMPOWERSTATUSCHANGE && benchmark.powerChanged())))) {
+                PostQuitMessage(2);
+                return TRUE;
+            }
+            if(msg==WM_LBUTTONDOWN || msg==WM_LBUTTONUP || msg==trayMessage) return 0;
+        }
         switch(msg) {
         case WM_CREATE: tray();return 0;
         case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
@@ -226,6 +239,15 @@ class App {
     }
 public:
     int run(HINSTANCE instance) {
+        int argc=0;
+        auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+        if(!argv) return 1;
+        bool ok=false;
+        try { ok=benchmark.open(argc,argv,pref,percent); }
+        catch(HRESULT) { ok=false; }
+        LocalFree(argv);
+        if(!ok) return 1;
+        if(benchmark.active()) {preview=working=true; spin=false;}
         WNDCLASSW wc{};wc.lpfnWndProc=dispatch;wc.hInstance=instance;
         wc.hCursor=LoadCursorW(nullptr,IDC_HAND);wc.lpszClassName=L"PawCloser";
         if(!RegisterClassW(&wc)) return 1;
@@ -239,7 +261,13 @@ public:
             for(;;) {
                 MSG msg{};
                 while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
-                    if(msg.message==WM_QUIT) return 0;
+                    if(msg.message==WM_QUIT) {
+                        if(benchmark.active()) {
+                            benchmark.line(L"status\tcancelled");
+                            DestroyWindow(hwnd);
+                        }
+                        return int(msg.wParam);
+                    }
                     TranslateMessage(&msg);DispatchMessageW(&msg);
                 }
                 if(suspended || (preview && !working && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
@@ -257,7 +285,8 @@ public:
                 npr::Posture posture{};
                 npr::Scene scene;
                 if(preview) {
-                    if(working) {
+                    if(benchmark.active()) scene=benchmark.study.advance(dt);
+                    else if(working) {
                         workbench.aim(pointer());
                         scene=workbench.advance(dt);
                     } else posture=animator.advance(paused?0.:dt);
@@ -272,23 +301,53 @@ public:
                 bool lost=false;
                 if(!rebuild) {
                     try { graphics->present(pose,angle,posture,working?&scene:nullptr); }
-                    catch(HRESULT) { failed=graphics->id; lost=true; rebuild=true; }
+                    catch(HRESULT) {
+                        if(benchmark.active()) throw;
+                        failed=graphics->id; lost=true; rebuild=true;
+                    }
                 }
                 if(rebuild){
                     graphics.reset();
-                    try { graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle,posture,working?&scene:nullptr); }
+                    try {
+                        graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle,posture,
+                                         working?&scene:nullptr,benchmark.active()?&benchmark.attempts:nullptr);
+                        if(benchmark.active()) benchmark.connected(graphics->description);
+                    }
                     catch(HRESULT) {
-                        if(!preview) throw;
+                        if(!preview || benchmark.active()) throw;
                         preview=working=false;
                         graphics=connect(hwnd,pref,saver,nullptr,motion.advance(0),false,0);
                         MessageBoxW(nullptr,L"3D 初始化失败，已返回 2D 工作台。",L"PawCloser",MB_OK);
                     }
                     rebuild=false;
                 }
-                metrics.record(std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count());
+                double stamp=std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count();
+                if(benchmark.active()) {
+                    auto action=benchmark.present(stamp);
+                    if(action==Benchmark::Next::Retry) {
+                        // Exercise the lost-LUID path without resetting a physical device.
+                        benchmark.line(L"simulated_loss\t"+graphics->description);
+                        auto id=graphics->id;
+                        graphics.reset();
+                        graphics=connect(hwnd,pref,saver,&id,pose,true,angle,posture,&scene,&benchmark.attempts);
+                        benchmark.connected(graphics->description);
+                    }
+                    if(action!=Benchmark::Next::Continue) {
+                        benchmark.line(L"status\tcomplete");
+                        DestroyWindow(hwnd);
+                        return 0;
+                    }
+                } else metrics.record(stamp);
                 next=std::max(next+std::chrono::microseconds(16667),now);
             }
         } catch(HRESULT code) {
+            if(benchmark.active()) {
+                wchar_t reason[64]{};
+                swprintf_s(reason,L"status\tfailed\t0x%08X",unsigned(code));
+                try { benchmark.line(benchmark.attempts+reason); } catch(HRESULT) {}
+                DestroyWindow(hwnd);
+                return 1;
+            }
             wchar_t error[160]{};
             swprintf_s(error,L"无法创建或恢复透明图形设备 (0x%08X)。请检查显卡驱动。",unsigned(code));
             MessageBoxW(nullptr,error,L"PawCloser",MB_ICONERROR);

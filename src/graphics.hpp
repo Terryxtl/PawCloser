@@ -9,6 +9,7 @@
 #include <dxgi1_6.h>
 #include <memory>
 #include <string>
+#include <cwchar>
 
 namespace paw {
 // A D3D12 architecture query is optional. Rendering only requires D3D11.
@@ -96,7 +97,7 @@ public:
 inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
                                          const LUID* lost,const Pose& pose,
                                          bool preview,float angle,const npr::Posture& posture={},
-                                         const npr::Scene* desk=nullptr) {
+                                         const npr::Scene* desk=nullptr,std::wstring* trace=nullptr) {
     ComPtr<IDXGIFactory2> factory;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
     ComPtr<IDXGIFactory6> modern;
@@ -133,6 +134,12 @@ inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
             auto gpu=devices[a.index].Get();
             DXGI_ADAPTER_DESC1 desc{};
             check(gpu->GetDesc1(&desc));
+            if(trace) {
+                wchar_t luid[24]{};
+                swprintf_s(luid,L"%08X%08X",unsigned(desc.AdapterLuid.HighPart),unsigned(desc.AdapterLuid.LowPart));
+                *trace+=L"try\t"+std::wstring(luid)+L"\t"+desc.Description+L"\t"+
+                        (a.type==GPU::Integrated?L"UMA":a.type==GPU::Discrete?L"non-UMA":L"unknown");
+            }
             graphics->id=desc.AdapterLuid;
             graphics->description=desc.Description;
             graphics->description+=a.type==GPU::Integrated?L" (UMA)":a.type==GPU::Discrete?L" (non-UMA)":L" (?)";
@@ -141,8 +148,16 @@ inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
                 graphics->description+=L" · 未发现首选类型";
             graphics->open(hwnd,factory.Get(),gpu,r.right,r.bottom,preview);
             graphics->present(pose,angle,posture,desk);
+            if(trace) *trace+=L"\tok\r\n";
             return graphics;
-        } catch(HRESULT hr) {error=hr;fallback=true;}
+        } catch(HRESULT hr) {
+            if(trace) {
+                wchar_t code[32]{};
+                swprintf_s(code,L"\t0x%08X\r\n",unsigned(hr));
+                *trace+=code;
+            }
+            error=hr;fallback=true;
+        }
     }
     throw error;
 }

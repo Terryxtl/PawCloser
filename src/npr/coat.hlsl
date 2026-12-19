@@ -5,6 +5,10 @@ float spotAlpha(float dx,float dy,float radius,float opacity) {
     float falloff=max(0.f,1.f-sq(dx/radius)-sq(dy/(3.f+.12f*radius)));
     return opacity*sq(falloff);
 }
+// Leave a transparent margin even at 40% scale as props enter the frame.
+float edgeCoverage(float x,float y) {
+    return smoothstep(3.f,12.f,min(200.f-abs(x-200.f),170.f-abs(y-170.f)));
+}
 float floorFade(float y) {
     return 1.f-smoothstep(333.f,337.f,y);
 }
