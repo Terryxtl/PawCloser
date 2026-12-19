@@ -24,9 +24,9 @@ Use the [Windows commands](../../NPR.md#baseline) for real hardware. Check the l
 
 ## Opt-in desktop input
 
-- Revision: `94645d2` plus working tree changes for session recovery, privacy and window tests
-- Status: Linux GCC 14.2 Release, synthetic input and desktop_session verified. [Windows and Ubuntu CI](https://github.com/Terryxtl/PawCloser/actions/runs/50550353872) passed at `5c62bf4`. Real Windows registration, presentation, audio output and session transitions require [manual checks](../../NPR.md#desktop-input).
-- Evidence: `src/desktop_win.hpp` · DesktopInput, DeskAudio, fillsMonitor, `src/windows.cpp` · App::sync and visibility, `src/desk_input.hpp` · DeskInput, `src/npr/workbench.hpp` · Workbench::tick, `tests/desk_input.cpp`, `tests/desktop_win.cpp`
+- Revision: `c6f981c`
+- Status: Linux GCC 14.2 Release, synthetic input and desktop_session verified. [Windows and Ubuntu CI](https://github.com/Terryxtl/PawCloser/actions/runs/50551446200) passed at `c6f981c`. Real Windows registration, presentation, audio output and session transitions require [manual checks](../../NPR.md#desktop-input).
+- Evidence: `src/desktop_win.hpp` · DesktopInput, fillsMonitor, `src/windows.cpp` · App::sync and visibility, `src/desk_input.hpp` · DeskInput, `src/npr/workbench.hpp` · Workbench::tick, `tests/desk_input.cpp`, `tests/desktop_win.cpp`
 
 Keep the Windows registration in the interactive host. DesktopInput::enabled reports session consent even when full-screen hiding has removed both Raw Input registrations. Keep the WTS notification active during that pause so a lock still revokes consent. Do not restore consent after suspend or a session disconnect. The benchmark, turntable and 2D demo do not subscribe. Only a make event approved by TapGuard reaches Workbench::tap. Do not propagate key identity, device handles or text into the controller.
 
@@ -37,3 +37,13 @@ The 240 Hz workbench finishes active demonstration strokes before taking live in
 Keep Workbench::clearIntent for privacy and device boundaries separate from DeskInput::cancel on a normal beckon. The former silences both in-flight taps while the latter preserves the active contact sound. A denied keyboard check must leave mouse feedback intact. Exercise a real browser separately because no synthetic packet checks the provider.
 
 Run `ctest --test-dir build -C Release -R "desk_input|desktop_session|desktop_win|workbench|baseline" --output-on-failure`. The Windows packet test does not subscribe to user input. It checks coversMonitor with negative coordinates, a taskbar gap, a spanning window and a full-screen client on a different display. The hidden test window checks native edit controls, negative-coordinate resizing and WS_EX_TRANSPARENT toggling. These checks cannot verify actual routing to another process, real playback or event-to-photon timing.
+
+## Desk audio
+
+- Revision: `c6f981c` plus working tree audio changes
+- Status: GCC 14.2 Release verified with synthetic cues. Speaker output and perceptual differences require manual checks.
+- Evidence: `src/desk_audio.hpp` · DeskMix::clip, `src/audio_menu_win.hpp` · DeskAudio::select and menu, `src/windows.cpp` · App::menu and run, `tests/desk_audio.cpp`, `tests/desktop_win.cpp` · soundMenu
+
+Keep the PCM bank immutable. PlaySoundA with SND_MEMORY and SND_ASYNC can keep using the previous buffer after the menu changes. Cache the four nonzero gains for each of five voices. Muting a channel skips playback entirely, so a muted cue cannot interrupt the other channel. The Windows backend still plays one clip at a time.
+
+A preview can bypass the live sound switch without enabling Raw Input. Both paths must respect channel mute, suspend and full-screen hiding. Consume each Workbench cue even when playback is off. Run `ctest --test-dir build -C Release -R "desk_audio|desktop_win|desk_input" --output-on-failure`. Neither the menu test nor the PCM test invokes PlaySound.

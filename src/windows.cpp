@@ -18,7 +18,7 @@ using namespace paw;
 constexpr UINT trayMessage=WM_APP+1;
 enum Command : UINT {
     Call=1,Return,Tap,Pass,Reset,Quit,SavePower,Measure,Report,
-    SyncInput,Sound,HideFullscreen,
+    SyncInput,HideFullscreen,
     AutoGPU=20,FastGPU,LowGPU,SystemGPU,
     Small=30,Normal,Large,
     Preview=40,Spin,Front,Quarter,Profile,Back,Workbench3D,
@@ -38,7 +38,8 @@ class App {
     npr::Animator animator;
     npr::Workbench workbench;
     DesktopInput input;
-    bool audio=false,autoHide=false,hidden=false,inMenu=false;
+    DeskAudio audio;
+    bool autoHide=false,hidden=false,inMenu=false;
     static constexpr UINT_PTR desktopTimer=1;
     bool working=false;
     bool paused=false;
@@ -132,7 +133,7 @@ class App {
             item(Call,L"凑过来"); item(Return,L"回去工作");
             if(working) {
                 item(SyncInput,input.enabled()?L"停止全局键鼠同步":L"全局键鼠同步（隐私拍击）",input.enabled());
-                item(Sound,L"键鼠音效",audio);
+                audio.menu(root,hidden || suspended);
             }
             if(!input.enabled()) item(Tap,working?L"模拟敲键（关闭后握鼠标）":L"模拟敲键",typing);
         }
@@ -168,13 +169,13 @@ class App {
         DestroyMenu(root);
         PostMessageW(hwnd,WM_NULL,0,0);
         dirty=true;
+        if(working && cmd>=DeskAudio::Toggle && cmd<DeskAudio::End) {
+            DeskAudio::stop();
+            audio.play(audio.select(cmd),true,hidden || suspended);
+            return;
+        }
         switch(cmd){
         case SyncInput: sync(!input.enabled()); break;
-        case Sound:
-            audio=!audio;
-            if(audio && !hidden) DeskAudio::play(DeskSound::Tap);
-            else DeskAudio::stop();
-            break;
         case HideFullscreen:
             if(autoHide) {KillTimer(hwnd,desktopTimer);autoHide=false;}
             else autoHide=SetTimer(hwnd,desktopTimer,350,nullptr)!=0;
@@ -182,6 +183,7 @@ class App {
             break;
         case Preview: case Workbench3D:
             if(input.enabled()) sync(false);
+            else if(working) DeskAudio::stop();
             preview=!preview || working!=(cmd==Workbench3D);
             working=preview && cmd==Workbench3D;
             spin=false; angle=working?0.f:npr::pi/3; rebuild=true;
@@ -290,6 +292,7 @@ class App {
         case WM_POWERBROADCAST:
             if(w==PBT_APMSUSPEND) {
                 if(input.enabled()) sync(false);
+                else if(working) DeskAudio::stop();
                 metrics.pause();suspended=true;motion.resume();workbench.retreat();
             }
             if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
@@ -369,7 +372,7 @@ public:
                         workbench.aim(pointer());
                         scene=workbench.advance(dt);
                         auto sound=workbench.takeSound();
-                        if(audio && input.enabled()) DeskAudio::play(sound);
+                        if(input.enabled()) audio.play(sound,false,hidden || suspended);
                     } else posture=animator.advance(paused?0.:dt);
                     if(spin && !paused) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
                 } else {

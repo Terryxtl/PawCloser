@@ -80,6 +80,51 @@ static void privacyAndWindow() {
     check(!IsWindowVisible(host));
     check(DestroyWindow(host)!=FALSE);
 }
+static void soundMenu() {
+    DeskAudio audio;
+    using A=DeskAudio;
+    auto inspect=[&](bool quiet) {
+        HMENU parent=CreatePopupMenu();
+        check(parent!=nullptr);
+        audio.menu(parent,quiet);
+        auto root=GetSubMenu(parent,0);
+        check(root!=nullptr);
+        auto state=[](HMENU menu,UINT id,UINT flag) {
+            UINT flags=GetMenuState(menu,id,MF_BYCOMMAND);
+            check(flags!=UINT(-1));
+            return (flags&flag)!=0;
+        };
+        check(state(root,A::Toggle,MF_CHECKED)==audio.mix.enabled);
+        for(UINT i=0;i<3;i++)
+            check(state(GetSubMenu(root,2),A::Classic+i,MF_CHECKED)==(i==UINT(audio.mix.tone)));
+        for(UINT i=0;i<5;i++) {
+            check(state(GetSubMenu(root,3),A::KeyLevel+i,MF_CHECKED)==(i==audio.mix.keyboard));
+            check(state(GetSubMenu(root,4),A::MouseLevel+i,MF_CHECKED)==(i==audio.mix.mouse));
+        }
+        check(state(root,A::TryKey,MF_GRAYED)==(quiet || !audio.mix.keyboard));
+        check(state(root,A::TryButton,MF_GRAYED)==(quiet || !audio.mix.mouse));
+        check(state(root,A::TryWheel,MF_GRAYED)==(quiet || !audio.mix.mouse));
+        check(DestroyMenu(parent)!=FALSE);
+    };
+    inspect(false);
+    inspect(true);
+    check(audio.select(A::TryKey)==DeskSound::Tap);
+    check(audio.select(A::TryButton)==DeskSound::Click);
+    check(audio.select(A::TryWheel)==DeskSound::Wheel);
+    check(!audio.mix.enabled);
+    audio.select(A::Toggle);
+    check(audio.mix.enabled);
+    for(UINT i=0;i<5;i++) {
+        audio.select(A::Classic+i%3);
+        audio.select(A::KeyLevel+i);
+        audio.select(A::MouseLevel+4-i);
+        check(audio.mix.keyboard==i && audio.mix.mouse==4-i && UINT(audio.mix.tone)==i%3);
+        inspect(false);
+    }
+    audio.select(A::Toggle);
+    check(!audio.mix.enabled && audio.mix.mouse==0);
+}
+
 int main() {
     privacyAndWindow();
     // A maximized client that stops at the taskbar is not full-screen.
@@ -117,7 +162,5 @@ int main() {
     expect(mouse,DeskSound::Wheel);
     m.usButtonFlags=RI_MOUSE_HWHEEL;
     expect(mouse,DeskSound::Wheel);
-    auto clip=DeskAudio::make(565,145);
-    check(std::memcmp(clip.data(),"RIFF",4)==0 && std::memcmp(clip.data()+36,"data",4)==0);
-    check(clip.size()==1644 && std::any_of(clip.begin()+44,clip.end(),[](char c){return c!=0;}));
+    soundMenu();
 }
