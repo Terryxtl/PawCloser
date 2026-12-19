@@ -21,3 +21,15 @@ Use the [Windows commands](../../NPR.md#baseline) for real hardware. Check the l
 `src/adapters.hpp` · order, `tests/replay.cpp` · adapters, `src/graphics.hpp` · connect. Keep the full LUID across enumeration. Do not compare device vector positions across calls. Drop software devices and put the previous LUID last even in system order. A single adapter can legitimately appear twice. The adapter list records hardware candidates before ranking. A failed preference enumeration restarts from index zero in system order and clears partial results.
 
 `src/baseline.hpp` · RecoveryProbe, `src/windows.cpp` · App::run. The probe reuses the current scene and waits for the first successful presentation on the replacement device before starting the second 20-second leg. Rebase the animation clock there to avoid advancing through the stall. The rebuild time includes device teardown, enumeration, setup and first presentation. Keep it out of the interval distributions. Only a real device loss exercises the driver's failure path. The benchmark_report test uses synthetic timestamps and checks the UTF-8 report, timing boundaries and exclusive file creation.
+
+## Opt-in desktop input
+
+- Revision: `9fd42b5` plus working tree changes for P2
+- Status: Linux GCC 14.2 Release, synthetic input verified. Real Windows registration, presentation, audio output and session transitions require [manual checks](../../NPR.md#desktop-input).
+- Evidence: `src/desktop_win.hpp` · DesktopInput, DeskAudio, fillsMonitor, `src/windows.cpp` · App::sync and visibility, `src/desk_input.hpp` · DeskInput, `src/npr/workbench.hpp` · Workbench::tick, `tests/desk_input.cpp`, `tests/desktop_win.cpp`
+
+Keep the Windows registration in the interactive host. DesktopInput::enabled reports session consent even when full-screen hiding has removed both Raw Input registrations. Keep the WTS notification active during that pause so a lock still revokes consent. Do not restore consent after suspend or a session disconnect. The benchmark, turntable and 2D demo do not subscribe. Only a make event reaches Workbench::tap. Do not propagate key identity, device handles or text into the controller.
+
+The 240 Hz workbench finishes active demonstration strokes before taking live input. A generic stroke lasts 64 ticks, with the other paw available after 32 ticks. Keep DeskInput::pads reachable in LegIK. An in-flight mouse reach must arrive before release, and a new strike waits for the full release. The mouse and paw share one world-space target. Clear pending input on interruption without discarding in-flight strokes. Consume audio once per presentation interval, outside the input callback.
+
+Run `ctest --test-dir build -C Release -R "desk_input|desktop_win|workbench|baseline" --output-on-failure`. The Windows packet test does not subscribe to user input. Neither test verifies real playback or event-to-photon timing.

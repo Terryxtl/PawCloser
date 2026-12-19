@@ -1,5 +1,5 @@
 #pragma once
-#include "../motion.hpp"
+#include "../desk_input.hpp"
 #include "ik.hpp"
 
 namespace paw::npr {
@@ -251,7 +251,11 @@ class Workbench {
     Spring look,tail[6];
     static constexpr double dt=1./240;
     double carry=0,time=0,beat=0;
-    bool typing=true;
+    bool typing=true,live=false;
+    DeskInput input;
+    // A reach and its release are separate complete motions.
+    bool reaching=false,liveGrip=false;
+    Vec mouseOffset{};
     // Only the stand and ledge gestures play in both directions. Walks
     // always advance, joining the other track through a complete turn.
     enum class Move { Desk, Rise, Out, Reach, Rim, Lower, TurnHome, Home, TurnOut, Sit };
@@ -320,7 +324,7 @@ class Workbench {
         time+=dt;
         bool called=signals.approaching();
         // Finish a key release even on a mid-stroke call.
-        bool start=move==Move::Desk && typing && !called && mousePhase==0;
+        bool start=move==Move::Desk && !live && typing && !called && mousePhase==0 && !input.striking();
         if(start || activeKey[0]>=0 || activeKey[1]>=0) {
             beat=std::fmod(beat+dt,Phrase::period);
             for(int j=0;j<8;j++) {
@@ -330,10 +334,23 @@ class Workbench {
                 if(active==j && offset>=.21) active=-1;
             }
         }
-        bool striking=activeKey[0]>=0 || activeKey[1]>=0;
+        bool demo=activeKey[0]>=0 || activeKey[1]>=0;
+        if(live || input.striking()) {
+            if(called || move!=Move::Desk) input.cancel();
+            input.tick(live && !demo && mousePhase==0,live && liveGrip && mousePhase==1);
+        }
+        bool striking=demo || input.striking();
         if(move==Move::Desk && !striking) {
             float delta=float(dt/.42);
-            mousePhase=std::clamp(mousePhase+(!typing && !called?delta:-delta),0.f,1.f);
+            if(mousePhase==0) liveGrip=live;
+            if(mousePhase==0 || mousePhase==1)
+                reaching=!called && liveGrip==live && (live?input.wantsMouse():!typing);
+            mousePhase=std::clamp(mousePhase+(reaching?delta:-delta),0.f,1.f);
+            if(reaching) {
+                auto m=input.movement();
+                mouseOffset=liveGrip?Vec{float(m.x),0,float(m.y)}:
+                    Vec{1.5f*std::sin(float(time)*4),0,9*std::cos(float(time)*3)};
+            }
         }
         travel(called && !striking && mousePhase==0);
         // Use the 3D route clock here. The 2D portrait pivots at other
@@ -347,9 +364,10 @@ class Workbench {
         auto& p=scene.pose;
         for(int i=0;i<2;i++) {
             auto& hand=p.paw[i];
-            if(int j=activeKey[i];j>=0) {
-                double t=std::remainder(beat-Phrase::onset[j],Phrase::period);
-                Key key=Phrase::keys[j];
+            int j=activeKey[i];
+            if(j>=0 || input.age[i]<DeskInput::length) {
+                double t=j>=0?std::remainder(beat-Phrase::onset[j],Phrase::period):input.offset(i);
+                Key key=j>=0?Phrase::keys[j]:DeskInput::pads[i];
                 float aim=float(ramp(t,-.17,-.04)*(1-ramp(t,.12,.21)));
                 float land=float(ramp(t,-.11,0)*(1-ramp(t,.10,.19)));
                 float drop=Bench::stroke*float(ramp(t,0,.028)*(1-ramp(t,.062,.10)));
@@ -362,12 +380,17 @@ class Workbench {
                 p.nod+=.011f*drop;
             }
         }
+        if(live) {
+            p.ears[0]+=float(input.perk());
+            p.ears[1]+=.75f*float(input.perk());
+        }
         if(mousePhase==0) return;
         float grip=ease((mousePhase-.81f)/.19f);
         float follow=ease(mousePhase/.81f);
         scene.grip=grip;
         auto& mouse=scene.bench.mouse;
-        mouse=mouse+Vec{1.5f*std::sin(float(time)*4),0,9*std::cos(float(time)*3)}*grip;
+        mouse=mouse+mouseOffset*grip;
+        if(live) p.nod+=.065f*float(input.push())*grip;
         p.paw[1]=blend(p.paw[1],mouse+Vec{0,12,0},follow);
         p.paw[1].y+=12*4*follow*(1-follow);
         p.articulation[1].support=mouse.y*follow;
@@ -387,7 +410,20 @@ public:
     }
     bool approaching() const {return signals.approaching();}
     void retreat() {signals.retreat();}
-    void setTyping(bool value) {typing=value;signals.setTyping(value);}
+    void setTyping(bool value) {typing=value;signals.setTyping(!live && typing);}
+    void setLive(bool value) {
+        live=value;
+        clearIntent();
+        signals.setTyping(!live && typing);
+    }
+    void clearIntent() {input.cancel();input.takeSound();}
+    bool listening() const {return live && move==Move::Desk && !approaching();}
+    void tap() {if(listening()) input.tap();}
+    void mouse(MouseChange m) {if(listening()) input.mouse(m);}
+    DeskSound takeSound() {
+        auto s=input.takeSound();
+        return live?s:DeskSound::Silent;
+    }
     Scene advance(double elapsed) {
         carry+=std::clamp(elapsed,0.,.1);
         while(carry+1e-12>=dt) {tick();carry-=dt;}

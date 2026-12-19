@@ -7,6 +7,7 @@
 #include "metrics.hpp"
 #include "graphics.hpp"
 #include "benchmark_win.hpp"
+#include "desktop_win.hpp"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <chrono>
@@ -17,6 +18,7 @@ using namespace paw;
 constexpr UINT trayMessage=WM_APP+1;
 enum Command : UINT {
     Call=1,Return,Tap,Pass,Reset,Quit,SavePower,Measure,Report,
+    SyncInput,Sound,HideFullscreen,
     AutoGPU=20,FastGPU,LowGPU,SystemGPU,
     Small=30,Normal,Large,
     Preview=40,Spin,Front,Quarter,Profile,Back,Workbench3D,
@@ -35,6 +37,9 @@ class App {
     float angle=0;
     npr::Animator animator;
     npr::Workbench workbench;
+    DesktopInput input;
+    bool audio=false,autoHide=false,hidden=false,inMenu=false;
+    static constexpr UINT_PTR desktopTimer=1;
     bool working=false;
     bool paused=false;
     POINT origin{},down{};
@@ -48,6 +53,38 @@ class App {
         icon.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
         wcscpy_s(icon.szTip,L"PawCloser · 凑凑");
         Shell_NotifyIconW(NIM_ADD,&icon);
+    }
+    void updateTip() {
+        wcscpy_s(icon.szTip,input.enabled()?L"PawCloser · 键鼠同步（隐私模式）":L"PawCloser · 凑凑");
+        Shell_NotifyIconW(NIM_MODIFY,&icon);
+    }
+    void sync(bool on) {
+        if(!on) {
+            input.stop(hwnd);
+            DeskAudio::stop();
+        } else if(!input.start(hwnd,hidden)) {
+            MessageBoxW(nullptr,L"无法启用键鼠同步，已保留模拟工作台。",L"PawCloser",MB_ICONWARNING);
+        }
+        workbench.setLive(input.enabled());
+        updateTip();
+    }
+    void visibility() {
+        if(inMenu || suspended) return;
+        bool hide=autoHide && fillsMonitor(hwnd);
+        if(hide==hidden) return;
+        hidden=hide;
+        if(hidden) {
+            metrics.pause();
+            input.pause();
+            workbench.clearIntent();
+            DeskAudio::stop();
+            if(pressed) ReleaseCapture();
+            ShowWindow(hwnd,SW_HIDE);
+        } else {
+            if(input.enabled()) sync(true);
+            ShowWindow(hwnd,SW_SHOWNOACTIVATE);
+            dirty=true;
+        }
     }
     void resize(int x,int y) {
         int w=MulDiv(400,percent,100);
@@ -96,7 +133,11 @@ class App {
             item(Stand,L"站起",chosen(npr::Action::Stand));
         } else {
             item(Call,L"凑过来"); item(Return,L"回去工作");
-            item(Tap,working?L"模拟敲键（关闭后握鼠标）":L"模拟敲键",typing);
+            if(working) {
+                item(SyncInput,input.enabled()?L"停止全局键鼠同步":L"全局键鼠同步（隐私拍击）",input.enabled());
+                item(Sound,L"键鼠音效",audio);
+            }
+            if(!input.enabled()) item(Tap,working?L"模拟敲键（关闭后握鼠标）":L"模拟敲键",typing);
         }
         if(preview) {
             if(!working) item(PauseMotion,paused?L"继续演示":L"暂停演示");
@@ -105,6 +146,7 @@ class App {
             item(Front,L"正面");item(Quarter,L"斜侧面");
             item(Profile,L"侧面");item(Back,L"背面");
         }
+        item(HideFullscreen,L"本屏全屏时隐藏并静音",autoHide);
         item(Pass,L"鼠标穿透",pass); item(Reset,L"恢复位置和交互");
         sep();
         item(Small,L"40%",percent==40); item(Normal,L"100%",percent==100);
@@ -121,13 +163,28 @@ class App {
         item(Report,L"停止并查看统计");
         sep(); item(Quit,L"退出");
         POINT pos{}; GetCursorPos(&pos);
+        inMenu=true;
+        if(input.enabled()) workbench.clearIntent();
         SetForegroundWindow(hwnd);
         UINT cmd=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,pos.x,pos.y,0,hwnd,nullptr);
+        inMenu=false;
         DestroyMenu(root);
         PostMessageW(hwnd,WM_NULL,0,0);
         dirty=true;
         switch(cmd){
+        case SyncInput: sync(!input.enabled()); break;
+        case Sound:
+            audio=!audio;
+            if(audio && !hidden) DeskAudio::play(DeskSound::Tap);
+            else DeskAudio::stop();
+            break;
+        case HideFullscreen:
+            if(autoHide) {KillTimer(hwnd,desktopTimer);autoHide=false;}
+            else autoHide=SetTimer(hwnd,desktopTimer,350,nullptr)!=0;
+            visibility();
+            break;
         case Preview: case Workbench3D:
+            if(input.enabled()) sync(false);
             preview=!preview || working!=(cmd==Workbench3D);
             working=preview && cmd==Workbench3D;
             spin=false; angle=working?0.f:npr::pi/3; rebuild=true;
@@ -164,7 +221,7 @@ class App {
         }
     }
     LRESULT event(UINT msg,WPARAM w,LPARAM l) {
-        if(msg==taskbar){tray();return 0;}
+        if(msg==taskbar){tray();updateTip();return 0;}
         // A user cancellation or environment change invalidates the run.
         // Never mix a different size, device or power state into a round.
         if(benchmark.active()) {
@@ -178,6 +235,20 @@ class App {
         }
         switch(msg) {
         case WM_CREATE: tray();return 0;
+        case WM_INPUT:
+            if(!hidden && !suspended && !inMenu && !pressed) input.receive(l,workbench);
+            // Foreground raw input requires the system's cleanup path.
+            return DefWindowProcW(hwnd,msg,w,l);
+        case WM_INPUT_DEVICE_CHANGE:
+            if(w==GIDC_REMOVAL) workbench.clearIntent();
+            return 0;
+        case WM_WTSSESSION_CHANGE:
+            if(w==WTS_SESSION_LOCK || w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT)
+                sync(false);
+            return 0;
+        case WM_TIMER:
+            if(w==desktopTimer) visibility();
+            return 0;
         case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
         case WM_NCHITTEST: return pass?HTTRANSPARENT:HTCLIENT;
         case WM_ERASEBKGND: return 1;
@@ -194,7 +265,9 @@ class App {
                                      SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
             }
             return 0;
-        case WM_CAPTURECHANGED: pressed=false;return 0;
+        case WM_CAPTURECHANGED:
+            if(input.enabled()) workbench.clearIntent();
+            pressed=false;return 0;
         case WM_LBUTTONUP:
             if(pressed && !drag) {
                 if(working) {
@@ -217,13 +290,18 @@ class App {
         }
         case WM_DISPLAYCHANGE: rebuild=true;return 0;
         case WM_POWERBROADCAST:
-            if(w==PBT_APMSUSPEND){metrics.pause();suspended=true;motion.resume();workbench.retreat();}
+            if(w==PBT_APMSUSPEND) {
+                if(input.enabled()) sync(false);
+                metrics.pause();suspended=true;motion.resume();workbench.retreat();
+            }
             if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
                 suspended=false;motion.resume();rebuild=true;
             }
             if(w==PBT_APMPOWERSTATUSCHANGE && saver && pref==Preference::Auto) rebuild=true;
             return TRUE;
         case WM_DESTROY:
+            input.stop(hwnd);
+            DeskAudio::stop();
             Shell_NotifyIconW(NIM_DELETE,&icon); PostQuitMessage(0);return 0;
         }
         return DefWindowProcW(hwnd,msg,w,l);
@@ -260,7 +338,8 @@ public:
         try {
             for(;;) {
                 MSG msg{};
-                while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                // Bound message processing even with an 8 kHz mouse.
+                for(int n=0;n<256 && PeekMessageW(&msg,nullptr,0,0,PM_REMOVE);++n){
                     if(msg.message==WM_QUIT) {
                         if(benchmark.active()) {
                             benchmark.line(L"status\tcancelled");
@@ -270,9 +349,10 @@ public:
                     }
                     TranslateMessage(&msg);DispatchMessageW(&msg);
                 }
-                if(suspended || (preview && !working && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
+                if(suspended || hidden || (preview && !working && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
                     metrics.pause();
-                    WaitMessage(); last=next=Clock::now(); continue;
+                    MsgWaitForMultipleObjectsEx(0,nullptr,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+                    last=next=Clock::now(); continue;
                 }
                 auto now=Clock::now();
                 if(now<next) {
@@ -289,6 +369,8 @@ public:
                     else if(working) {
                         workbench.aim(pointer());
                         scene=workbench.advance(dt);
+                        auto sound=workbench.takeSound();
+                        if(audio && input.enabled()) DeskAudio::play(sound);
                     } else posture=animator.advance(paused?0.:dt);
                     if(spin && !paused) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
                 } else {
@@ -314,6 +396,7 @@ public:
                     }
                     catch(HRESULT) {
                         if(!preview || benchmark.active()) throw;
+                        if(input.enabled()) sync(false);
                         preview=working=false;
                         graphics=connect(hwnd,pref,saver,std::nullopt,motion.advance(0),false,0);
                         MessageBoxW(nullptr,L"3D 初始化失败，已返回 2D 工作台。",L"PawCloser",MB_OK);

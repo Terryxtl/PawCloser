@@ -1,0 +1,109 @@
+#pragma once
+#include "motion.hpp"
+
+namespace paw {
+// Only animation intent crosses the native input boundary. No key identity,
+// pointer position, text, timestamps or unbounded event queue.
+enum class DeskSound { Silent, Tap, Click, Wheel };
+struct MouseChange {
+    int dx=0,dy=0;
+    unsigned down=0,up=0; // left, right, middle, X1, X2
+    int wheel=0;
+};
+
+class DeskInput {
+    static constexpr double dt=1./240;
+    bool pending=false;
+    int next=0,cooldown=0;
+    int mouseTicks=0,cueTicks=0;
+    unsigned held=0;
+    int clicks=0,debounce=0;
+    int wheel=0;
+    double dx=0,dy=0;
+    Point target{};
+    Spring horizontal,depth,pressure,ear;
+    DeskSound sound=DeskSound::Silent;
+public:
+    // Two fixed reachable pads. The real key cannot influence the landing.
+    static constexpr Key pads[2]={{3,7},{2,3}};
+    static constexpr int length=64;
+    int age[2]={length,length};
+    bool striking() const {return age[0]<length || age[1]<length;}
+    bool wantsMouse() const {return !pending && (mouseTicks || held || clicks || wheel);}
+    void tap() {
+        pending=true;
+        cueTicks=22;
+        mouseTicks=0;
+        held=0;
+        clicks=0;
+        wheel=0;
+        dx=dy=0;
+    }
+    void mouse(MouseChange m) {
+        held=(held|m.down)&~m.up;
+        if(!m.dx && !m.dy && !m.down && !m.wheel) return;
+        // Incidental movement cannot steal a waiting strike.
+        if(!m.down && !m.wheel && (pending || cooldown)) return;
+        if(m.down || m.wheel) {
+            pending=false;
+            for(unsigned bits=m.down;bits;bits&=bits-1)
+                clicks=std::min(4,clicks+1);
+            if(m.wheel) wheel=m.wheel>0?1:-1;
+        }
+        cueTicks=22;
+        mouseTicks=300;
+        dx=std::clamp(dx+m.dx,-160.,160.);
+        dy=std::clamp(dy+m.dy,-160.,160.);
+    }
+    void cancel() {
+        pending=false;
+        held=0;
+        clicks=0;
+        wheel=mouseTicks=cueTicks=0;
+        dx=dy=0;
+        debounce=0;
+    }
+    void tick(bool ready,bool gripping) {
+        if(cooldown) --cooldown;
+        for(int& t:age) if(t<length) {
+            if(++t==29) sound=DeskSound::Tap;
+        }
+        if(ready && pending && !cooldown) {
+            age[next]=0;
+            next=1-next;
+            pending=false;
+            cooldown=length/2;
+        }
+        if(mouseTicks && gripping) --mouseTicks;
+        // Keep even a down/up pair between two frames until the paw lands.
+        if(debounce) --debounce;
+        if(gripping && !debounce && (clicks || wheel)) {
+            sound=clicks?DeskSound::Click:DeskSound::Wheel;
+            pressure.v=clicks?85:45;
+            if(clicks) --clicks;
+            else {dy+=wheel*65;wheel=0;}
+            debounce=16;
+        }
+        pressure.follow(held?.6:0,36,dt);
+        target.x=std::clamp(target.x+dx*.035,-1.45,1.45);
+        target.y=std::clamp(target.y+dy*.18,-7.,7.);
+        if(!wantsMouse()) target={};
+        horizontal.follow(target.x,38,dt);
+        depth.follow(target.y,38,dt);
+        dx=dy=0;
+        ear.follow(cueTicks?.65:0,50,dt);
+        if(cueTicks) --cueTicks;
+    }
+    double offset(int i) const {return -.17+.38*age[i]/length;}
+    Point movement() const {
+        return {horizontal.x,std::clamp(depth.x+2.*push(),-9.,9.)};
+    }
+    double push() const {return std::clamp(pressure.x,0.,1.);}
+    double perk() const {return ear.x;}
+    DeskSound takeSound() {
+        auto s=sound;
+        sound=DeskSound::Silent;
+        return s;
+    }
+};
+} // namespace paw
