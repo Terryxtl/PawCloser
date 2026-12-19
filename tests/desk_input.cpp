@@ -20,9 +20,9 @@ static void contacts(const Scene& s) {
         check(!leg.limited,"unreachable paw");
         auto press=s.bench.press[i];
         if(press.drop>0) {
-            auto pad=DeskInput::pads[i];
-            check(press.key.row==pad.row && press.key.col==pad.col,"non-generic key");
-            Vec d=leg.sole-(Bench::key(pad)-Vec{0,press.drop,0});
+            auto landing=DeskInput::pads[i];
+            check(press.key.row==landing.row && press.key.col==landing.col,"non-generic key");
+            Vec d=leg.sole-(Bench::key(landing)-Vec{0,press.drop,0});
             check(dot(d,d)<1e-6f,"missed cap");
         }
         if(i==1 && s.grip==1) {

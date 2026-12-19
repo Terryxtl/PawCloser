@@ -24,12 +24,12 @@ Use the [Windows commands](../../NPR.md#baseline) for real hardware. Check the l
 
 ## Opt-in desktop input
 
-- Revision: `9fd42b5` plus working tree changes for P2
-- Status: Linux GCC 14.2 Release, synthetic input verified. Real Windows registration, presentation, audio output and session transitions require [manual checks](../../NPR.md#desktop-input).
+- Revision: `5c62bf4` plus working tree changes for monitor bounds tests
+- Status: Linux GCC 14.2 Release, synthetic input verified. [Windows and Ubuntu CI](https://github.com/Terryxtl/PawCloser/actions/runs/50550353872) passed at `5c62bf4`. Real Windows registration, presentation, audio output and session transitions require [manual checks](../../NPR.md#desktop-input).
 - Evidence: `src/desktop_win.hpp` · DesktopInput, DeskAudio, fillsMonitor, `src/windows.cpp` · App::sync and visibility, `src/desk_input.hpp` · DeskInput, `src/npr/workbench.hpp` · Workbench::tick, `tests/desk_input.cpp`, `tests/desktop_win.cpp`
 
 Keep the Windows registration in the interactive host. DesktopInput::enabled reports session consent even when full-screen hiding has removed both Raw Input registrations. Keep the WTS notification active during that pause so a lock still revokes consent. Do not restore consent after suspend or a session disconnect. The benchmark, turntable and 2D demo do not subscribe. Only a make event reaches Workbench::tap. Do not propagate key identity, device handles or text into the controller.
 
 The 240 Hz workbench finishes active demonstration strokes before taking live input. A generic stroke lasts 64 ticks, with the other paw available after 32 ticks. Keep DeskInput::pads reachable in LegIK. An in-flight mouse reach must arrive before release, and a new strike waits for the full release. The mouse and paw share one world-space target. Clear pending input on interruption without discarding in-flight strokes. Consume audio once per presentation interval, outside the input callback.
 
-Run `ctest --test-dir build -C Release -R "desk_input|desktop_win|workbench|baseline" --output-on-failure`. The Windows packet test does not subscribe to user input. Neither test verifies real playback or event-to-photon timing.
+Run `ctest --test-dir build -C Release -R "desk_input|desktop_win|workbench|baseline" --output-on-failure`. The Windows packet test does not subscribe to user input. It checks coversMonitor with negative coordinates, a taskbar gap, a spanning window and a full-screen client on a different display. Neither test verifies real playback or event-to-photon timing.

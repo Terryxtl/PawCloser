@@ -97,6 +97,10 @@ struct DeskAudio {
     static void stop() {PlaySoundA(nullptr,nullptr,0);}
 };
 
+inline bool coversMonitor(POINT a,POINT b,RECT r) {
+    return a.x<=r.left && a.y<=r.top && b.x>=r.right && b.y>=r.bottom;
+}
+
 inline bool fillsMonitor(HWND host) {
     HWND other=GetForegroundWindow();
     if(!other || other==host || other==GetDesktopWindow() || other==GetShellWindow()
@@ -108,7 +112,6 @@ inline bool fillsMonitor(HWND host) {
     if(!GetMonitorInfoW(monitor,&info) || !GetClientRect(other,&client)) return false;
     POINT a{client.left,client.top},b{client.right,client.bottom};
     if(!ClientToScreen(other,&a) || !ClientToScreen(other,&b)) return false;
-    auto r=info.rcMonitor;
-    return a.x<=r.left && a.y<=r.top && b.x>=r.right && b.y>=r.bottom;
+    return coversMonitor(a,b,info.rcMonitor);
 }
 } // namespace paw

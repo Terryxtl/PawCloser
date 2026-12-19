@@ -30,6 +30,14 @@ static void expect(const RAWINPUT& packet,DeskSound wanted) {
     check(count==(wanted==DeskSound::Silent?0:1));
 }
 int main() {
+    // A maximized client that stops at the taskbar is not full-screen.
+    RECT primary{0,0,1920,1080},left{-2560,-360,0,1080};
+    check(coversMonitor({0,0},{1920,1080},primary));
+    check(!coversMonitor({0,0},{1920,1040},primary));
+    check(!coversMonitor({0,0},{1920,1080},left));
+    check(coversMonitor({-2560,-360},{0,1080},left));
+    check(!coversMonitor({-2560,-359},{0,1080},left));
+    check(coversMonitor({-2560,-360},{1920,1080},primary));
     DesktopInput input;
     check(!input.enabled());
     RAWINPUT key{};

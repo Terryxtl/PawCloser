@@ -25,7 +25,7 @@
 - 「键鼠音效」默认关闭，开启时试听。同步时，在落爪、点击和滚轮反馈处播放三种本地合成短音。可以单独关闭。没有麦克风或系统声音采集。
 - 「本屏全屏时隐藏并静音」默认关闭。每 350 毫秒检查前台应用的客户区是否覆盖小猫所在屏幕。覆盖时隐藏窗口、暂停同步与呈现、停止音效。退出全屏后恢复原有选择。此规则适用于所有前台应用，还不能逐个指定。菜单选择仅在本次运行中生效。
 
-**复现与验收**　以 `9fd42b5` 为起点，Linux GCC 14.2 Release 的 `desk_input` 使用合成输入验证六种帧率下的连打、落点和声画触发、鼠标边沿合并、握鼠接触、设备移除后的意图清理和召唤。Windows 的 `desktop_win` 使用构造的 Raw Input 数据包检查按下与释放、鼠标按键、滚轮及 PCM 数据，不会订阅真实输入。构建后执行 `ctest --test-dir build -C Release -R "desk_input|desktop_win|workbench" --output-on-failure`。
+**复现与验收**　[首版 5c62bf4](https://github.com/Terryxtl/PawCloser/actions/runs/50550353872) 已通过 Windows 14 项和 Ubuntu 10 项测试。Linux GCC 14.2 Release 的 `desk_input` 使用合成输入验证六种帧率下的连打、落点和声画触发、鼠标边沿合并、握鼠接触、设备移除后的意图清理和召唤。Windows 的 `desktop_win` 使用构造的 Raw Input 数据包检查按下与释放、鼠标按键、滚轮及 PCM 数据，不会订阅真实输入。构建后执行 `ctest --test-dir build -C Release -R "desk_input|desktop_win|workbench" --output-on-failure`。
 
 下列 Windows 10 / 11 x64 桌面项目仍需实机核验。
 
