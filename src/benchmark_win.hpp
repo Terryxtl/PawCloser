@@ -12,7 +12,9 @@ namespace paw {
 class Benchmark {
     HANDLE file=INVALID_HANDLE_VALUE;
     Baseline run;
-    double first=-1;
+    RecoveryProbe recovery;
+    Preference preference=Preference::Auto;
+    AdapterId original=0;
     bool probe=false;
     static double cpuMs() {
         FILETIME created{},exited{},kernel{},user{};
@@ -57,6 +59,7 @@ public:
         else if(mode==L"system") pref=Preference::System;
         else return false;
         if(size!=L"40" && size!=L"100" && size!=L"140") return false;
+        preference=pref;
         percent=_wtoi(argv[3]);
         file=CreateFileW(argv[4],GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(!active()) return false;
@@ -67,17 +70,38 @@ public:
              (initialPower==1?L"ac":initialPower==0?L"battery":L"unknown"));
         return true;
     }
-    void connected(const std::wstring& name) {
-        line(attempts+L"selected\t"+name);
+    void connected(const std::wstring& name,Adapter device) {
+        line(attempts+L"selected\t"+name+L"\t"+adapterKey(device.id)+L"\t"+architecture(device.type));
         attempts.clear();
+        if(recovery.step==RecoveryProbe::Step::Reconnect) return;
+        original=device.id;
+        // Benchmarks run without the interactive battery override.
+        auto target=preferredGPU(preference,false,false);
+        const wchar_t* result=preference==Preference::System?L"system":
+            device.type==GPU::Unknown?L"unknown":device.type==target?L"match":L"fallback";
+        line(std::wstring(L"initial_preference\t")+result);
+        if(!probe) line(L"round\tintervals\tp50_ms\tp95_ms\tp99_ms\tover_33.3_pct\tprocess_cpu_pct");
+    }
+    void reconnected(const std::wstring& name,Adapter device,double now,double elapsed) {
+        connected(name,device);
+        wchar_t row[128]{};
+        swprintf_s(row,L"recovery\t%ls\trebuild_ms\t%.3f",device.id==original?L"same_device":L"switched",elapsed);
+        line(row);
+        recovery.reconnected(now);
     }
     enum class Next { Continue, Retry, Done };
     Next present(double now) {
-        if(first<0) {
-            first=now;
-            if(!probe) line(L"round\tintervals\tp50_ms\tp95_ms\tp99_ms\tover_33.3_pct\tprocess_cpu_pct");
+        if(probe) {
+            auto state=recovery.present(now);
+            if(state==RecoveryProbe::Step::Running) return Next::Continue;
+            auto s=recovery.metrics.finish();
+            wchar_t row[200]{};
+            swprintf_s(row,L"leg\t%ls\tintervals\t%u\tp50_ms\t%.3f\tp95_ms\t%.3f\tp99_ms\t%.3f\tover_33.3_pct\t%.4f",
+                       recovery.recovered?L"after":L"before",unsigned(recovery.metrics.intervals.size()),
+                       s.p50,s.p95,s.p99,s.slowPercent);
+            line(row);
+            return state==RecoveryProbe::Step::Reconnect?Next::Retry:Next::Done;
         }
-        if(probe) return now-first>=20000?Next::Retry:Next::Continue;
         bool starting=run.start<0;
         bool finished=run.present(now);
         if(starting && run.start>=0) {cpu=cpuMs();runFirst=run.start;}
@@ -91,7 +115,10 @@ public:
             swprintf_s(row,L"%d\t%u\t%.3f\t%.3f\t%.3f\t%.4f\t%.3f",run.completed,
                        unsigned(run.metrics.intervals.size()),s.p50,s.p95,s.p99,s.slowPercent,load);
             line(row);
-            if(run.completed==Baseline::rounds) return Next::Done;
+            if(run.completed==Baseline::rounds) {
+                line(run.timingPassed?L"frame_timing\tpass":L"frame_timing\tmiss");
+                return Next::Done;
+            }
         }
         return Next::Continue;
     }

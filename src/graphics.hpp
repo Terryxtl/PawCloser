@@ -36,7 +36,7 @@ class Graphics {
     std::unique_ptr<npr::Renderer> model;
     double scale=1;
 public:
-    LUID id{};
+    Adapter selected{};
     std::wstring description;
     void open(HWND window,IDXGIFactory2* dxgi,IDXGIAdapter1* adapter,UINT w,UINT h,bool preview) {
         check(D3D11CreateDevice(adapter,D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -95,7 +95,7 @@ public:
     }
 };
 inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
-                                         const LUID* lost,const Pose& pose,
+                                         std::optional<AdapterId> lost,const Pose& pose,
                                          bool preview,float angle,const npr::Posture& posture={},
                                          const npr::Scene* desk=nullptr,std::wstring* trace=nullptr) {
     ComPtr<IDXGIFactory2> factory;
@@ -104,59 +104,72 @@ inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
     factory.As(&modern);
     SYSTEM_POWER_STATUS power{};
     bool battery=GetSystemPowerStatus(&power) && power.ACLineStatus==0;
-    bool low=pref==Preference::Integrated || (pref==Preference::Auto && saver && battery);
-    auto mode=low?DXGI_GPU_PREFERENCE_MINIMUM_POWER:DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
-    std::vector<ComPtr<IDXGIAdapter1>> devices;
+    auto target=preferredGPU(pref,saver,battery);
+    auto mode=target==GPU::Integrated?DXGI_GPU_PREFERENCE_MINIMUM_POWER:DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
+    struct Device { ComPtr<IDXGIAdapter1> gpu; std::wstring name; };
+    std::vector<Device> devices;
     std::vector<Adapter> candidates;
-    int failed=-1;
-    for(UINT i=0;;i++) {
+    HRESULT error=DXGI_ERROR_UNSUPPORTED;
+    auto code=[](HRESULT hr) {
+        wchar_t value[16]{};
+        swprintf_s(value,L"0x%08X",unsigned(hr));
+        return std::wstring(value);
+    };
+    bool byPreference=modern && pref!=Preference::System;
+    for(UINT i=0;;) {
         ComPtr<IDXGIAdapter1> gpu;
-        HRESULT hr=modern && pref!=Preference::System?
-            modern->EnumAdapterByGpuPreference(i,mode,IID_PPV_ARGS(&gpu)):
-            factory->EnumAdapters1(i,&gpu);
+        HRESULT hr=byPreference?modern->EnumAdapterByGpuPreference(i,mode,IID_PPV_ARGS(&gpu)):
+                                factory->EnumAdapters1(i,&gpu);
         if(hr==DXGI_ERROR_NOT_FOUND) break;
+        if(FAILED(hr) && byPreference) {
+            // Keep hardware available on drivers that reject preference enumeration.
+            if(trace) *trace+=L"enum_fallback\t"+code(hr)+L"\r\n";
+            byPreference=false;
+            devices.clear(); candidates.clear();
+            i=0;
+            continue;
+        }
         check(hr);
         DXGI_ADAPTER_DESC1 desc{};
-        check(gpu->GetDesc1(&desc));
-        auto id=desc.AdapterLuid;
-        if(lost && lost->LowPart==id.LowPart && lost->HighPart==id.HighPart) failed=int(i);
-        bool sw=(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)!=0;
-        devices.push_back(gpu);
-        candidates.push_back({i,sw?GPU::Unknown:classify(gpu.Get()),sw});
+        hr=gpu->GetDesc1(&desc);
+        ++i;
+        if(FAILED(hr)) {
+            if(trace) *trace+=L"descriptor_failed\t"+std::to_wstring(i-1)+L"\t"+code(hr)+L"\r\n";
+            error=hr;
+            continue;
+        }
+        if(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+        const auto id=(AdapterId(unsigned(desc.AdapterLuid.HighPart))<<32)|desc.AdapterLuid.LowPart;
+        candidates.push_back({unsigned(devices.size()),classify(gpu.Get()),false,id});
+        devices.push_back({gpu,desc.Description});
+    }
+    if(trace) {
+        for(auto a:candidates)
+            *trace+=L"adapter\t"+adapterKey(a.id)+L"\t"+devices[a.index].name+L"\t"+architecture(a.type)+L"\r\n";
     }
     RECT r{};
     GetClientRect(hwnd,&r);
-    HRESULT error=DXGI_ERROR_UNSUPPORTED;
-    bool fallback=lost!=nullptr;
-    for(auto a:order(candidates,pref,saver,battery,failed)) {
+    bool fallback=false;
+    for(auto a:order(candidates,pref,saver,battery,lost)) {
+        const auto& device=devices[a.index];
+        if(trace) *trace+=L"try\t"+adapterKey(a.id)+L"\t"+device.name+L"\t"+architecture(a.type);
+        const wchar_t* stage=L"open";
         try {
             auto graphics=std::make_unique<Graphics>();
-            auto gpu=devices[a.index].Get();
-            DXGI_ADAPTER_DESC1 desc{};
-            check(gpu->GetDesc1(&desc));
-            if(trace) {
-                wchar_t luid[24]{};
-                swprintf_s(luid,L"%08X%08X",unsigned(desc.AdapterLuid.HighPart),unsigned(desc.AdapterLuid.LowPart));
-                *trace+=L"try\t"+std::wstring(luid)+L"\t"+desc.Description+L"\t"+
-                        (a.type==GPU::Integrated?L"UMA":a.type==GPU::Discrete?L"non-UMA":L"unknown");
-            }
-            graphics->id=desc.AdapterLuid;
-            graphics->description=desc.Description;
-            graphics->description+=a.type==GPU::Integrated?L" (UMA)":a.type==GPU::Discrete?L" (non-UMA)":L" (?)";
-            if(fallback) graphics->description+=lost?L" · 设备恢复":L" · 建卡或呈现失败后回退";
-            else if(pref!=Preference::System && a.type!=GPU::Unknown && (a.type==GPU::Integrated)!=low)
+            graphics->selected=a;
+            graphics->description=device.name+L" ("+architecture(a.type)+L")";
+            if(lost) graphics->description+=a.id==*lost?L" · 原设备恢复":L" · 切换设备恢复";
+            else if(fallback) graphics->description+=L" · 建卡或呈现失败后回退";
+            else if(pref!=Preference::System && a.type!=GPU::Unknown && a.type!=target)
                 graphics->description+=L" · 未发现首选类型";
-            graphics->open(hwnd,factory.Get(),gpu,r.right,r.bottom,preview);
+            graphics->open(hwnd,factory.Get(),device.gpu.Get(),r.right,r.bottom,preview);
+            stage=L"present";
             graphics->present(pose,angle,posture,desk);
             if(trace) *trace+=L"\tok\r\n";
             return graphics;
         } catch(HRESULT hr) {
-            if(trace) {
-                wchar_t code[32]{};
-                swprintf_s(code,L"\t0x%08X\r\n",unsigned(hr));
-                *trace+=code;
-            }
-            error=hr;fallback=true;
+            if(trace) *trace+=L"\t"+code(hr)+L"\t"+stage+L"\r\n";
+            error=hr; fallback=true;
         }
     }
     throw error;

@@ -9,7 +9,12 @@ static void check(bool ok,const char* what) {
     if(!ok) throw std::runtime_error(what);
 }
 static void intervals() {
-    paw::Baseline run;
+    using paw::Baseline;
+    check(Baseline::meetsTiming({16,18,35,.99}),"inclusive p95");
+    check(!Baseline::meetsTiming({16,18,35,1}),"exclusive slow percentage");
+    check(!Baseline::meetsTiming({16,18.01,20,0}),"p95 above target");
+    check(!Baseline::meetsTiming({}),"empty baseline");
+    Baseline run;
     for(int i=0;i<3;i++) {
         double t=1000.+i*700000.;
         check(!run.present(t) && !run.present(t+59999),"early start");
@@ -20,7 +25,24 @@ static void intervals() {
               run.summary.p99>16 && std::abs(run.summary.slowPercent-100./36000)<1.e-8,
               "incorrect distribution");
     }
+    check(run.timingPassed,"timing target");
     check(!run.present(3000000) && !run.metrics.recording,"extra round");
+}
+static void recovery() {
+    using Probe=paw::RecoveryProbe;
+    using Step=Probe::Step;
+    Probe r;
+    for(int i=0;i<1000;i++) check(r.present(123+i*20)==Step::Running,"premature probe");
+    check(r.present(20123)==Step::Reconnect && !r.recovered,"expected device loss");
+    check(r.present(30123)==Step::Reconnect,"did not wait for successful rebind");
+    check(r.metrics.intervals.size()==1000 && r.metrics.finish().p95==20,"first leg");
+    r.reconnected(40123);
+    check(r.recovered && r.metrics.intervals.empty(),"stale intervals");
+    for(int i=1;i<1250;i++) check(r.present(40123+i*16)==Step::Running,"early exit on recovery");
+    check(r.present(60123)==Step::Done && r.metrics.intervals.size()==1250,"second leg");
+    auto summary=r.metrics.finish();
+    check(summary.p95==16 && summary.slowPercent==0,"device rebuild time leaked");
+    check(r.present(61000)==Step::Done,"extra retry");
 }
 static void schedule() {
     for(int hz:{30,60,120,144,165,240}) {
@@ -60,6 +82,7 @@ static void framing() {
 }
 int main() {
     intervals();
+    recovery();
     schedule();
     framing();
 }

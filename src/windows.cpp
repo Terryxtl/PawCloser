@@ -297,29 +297,33 @@ public:
                 }
                 last=now;
                 dirty=false;
-                LUID failed{};
-                bool lost=false;
+                std::optional<AdapterId> lost;
                 if(!rebuild) {
                     try { graphics->present(pose,angle,posture,working?&scene:nullptr); }
                     catch(HRESULT) {
                         if(benchmark.active()) throw;
-                        failed=graphics->id; lost=true; rebuild=true;
+                        lost=graphics->selected.id; rebuild=true;
                     }
                 }
                 if(rebuild){
                     graphics.reset();
                     try {
-                        graphics=connect(hwnd,pref,saver,lost?&failed:nullptr,pose,preview,angle,posture,
+                        graphics=connect(hwnd,pref,saver,lost,pose,preview,angle,posture,
                                          working?&scene:nullptr,benchmark.active()?&benchmark.attempts:nullptr);
-                        if(benchmark.active()) benchmark.connected(graphics->description);
+                        if(benchmark.active()) benchmark.connected(graphics->description,graphics->selected);
                     }
                     catch(HRESULT) {
                         if(!preview || benchmark.active()) throw;
                         preview=working=false;
-                        graphics=connect(hwnd,pref,saver,nullptr,motion.advance(0),false,0);
+                        graphics=connect(hwnd,pref,saver,std::nullopt,motion.advance(0),false,0);
                         MessageBoxW(nullptr,L"3D 初始化失败，已返回 2D 工作台。",L"PawCloser",MB_OK);
                     }
                     rebuild=false;
+                    if(lost) {
+                        // Keep interactive recovery consistent with the probe.
+                        last=now=Clock::now();
+                        next=now;
+                    }
                 }
                 double stamp=std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count();
                 if(benchmark.active()) {
@@ -327,12 +331,20 @@ public:
                     if(action==Benchmark::Next::Retry) {
                         // Exercise the lost-LUID path without resetting a physical device.
                         benchmark.line(L"simulated_loss\t"+graphics->description);
-                        auto id=graphics->id;
+                        auto id=graphics->selected.id;
+                        auto begin=Clock::now();
                         graphics.reset();
-                        graphics=connect(hwnd,pref,saver,&id,pose,true,angle,posture,&scene,&benchmark.attempts);
-                        benchmark.connected(graphics->description);
+                        graphics=connect(hwnd,pref,saver,id,pose,true,angle,posture,&scene,&benchmark.attempts);
+                        auto ready=Clock::now();
+                        benchmark.reconnected(graphics->description,graphics->selected,
+                            std::chrono::duration<double,std::milli>(ready.time_since_epoch()).count(),
+                            std::chrono::duration<double,std::milli>(ready-begin).count());
+                        // Freeze the scene across the rebuild. Do not catch up missed frames.
+                        last=ready;
+                        next=ready+std::chrono::microseconds(16667);
+                        continue;
                     }
-                    if(action!=Benchmark::Next::Continue) {
+                    if(action==Benchmark::Next::Done) {
                         benchmark.line(L"status\tcomplete");
                         DestroyWindow(hwnd);
                         return 0;

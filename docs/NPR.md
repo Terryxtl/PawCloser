@@ -78,9 +78,10 @@ Start-Process .\PawCloser.exe -ArgumentList '--probe auto 100 adapters.tsv' -Wai
 Start-Process .\PawCloser.exe -ArgumentList '--baseline integrated 100 run.tsv' -Wait
 ```
 
-- `--probe` 先运行 20 秒，然后把当前显卡的 LUID 标记为模拟丢失，按实际恢复顺序重建设备并呈现同一姿态。双显卡机器核对两次 `selected` 和各次 `try`。单显卡机器允许重新选中原设备。此操作不会重置驱动，真实故障与休眠恢复仍需另外验证。
-- `--baseline` 连续执行三轮，每轮预热 60 秒再采集 600 秒。记录成功 Present 返回之间的 P50、P95、P99、超过 33.3 ms 的比例和本进程 CPU 占整机的百分比（-1 表示不可用）。帧间隔包含主机调度和同步等待。首轮目标为 P95 ≤ 18 ms，慢帧低于 1%。
-- 显卡偏好可选 `auto`、`integrated`、`discrete`、`system`，尺寸可选 40、100、140。实际显卡以报告为准。记录尝试顺序、UMA 分类、建卡及首次呈现结果、实际采样数、主屏分辨率和供电状态。遇到错误保留 HRESULT。
+- `--probe` 运行 20 秒后模拟当前显卡丢失，重建并呈现原姿态，再运行 20 秒。两段 `leg` 分别给出帧间隔分布。`rebuild_ms` 单列从释放旧图形对象到新设备首次呈现返回的耗时，不混入前后两段。重建期间动作停在原姿态，恢复时不补算。此操作不会重置驱动，真实故障与休眠恢复仍需另外验证。
+- 查看两次 `selected` 的 16 位十六进制 LUID 和 UMA 分类。`recovery` 为 `switched` 表示切换了设备，`same_device` 表示重用了原设备。单显卡机器可以原卡恢复。双显卡机器若重用原卡，请核对 `adapter` 列出的候选设备与 `try` 尝试顺序。失败项附 HRESULT 和阶段（`open` 初始化、`present` 首次呈现）。`enum_fallback` 表示偏好枚举失败后改用系统枚举，`descriptor_failed` 表示已跳过无法读取描述的适配器。
+- `--baseline` 连续执行三轮，每轮预热 60 秒再采集 600 秒。记录成功 Present 返回之间的 P50、P95、P99、超过 33.3 ms 的比例和本进程 CPU 占整机的百分比（-1 表示不可用）。帧间隔包含主机调度和同步等待。三轮均满足 P95 ≤ 18 ms 且慢帧低于 1% 时，`frame_timing` 才为 `pass`。判定使用未舍入数值。
+- 显卡偏好可选 `auto`、`integrated`、`discrete`、`system`，尺寸可选 40、100、140。报告包含实际采样数、主屏分辨率和供电状态。`initial_preference` 记录首次选卡结果，分为 `match`（首选类型）、`fallback`（其他类型）、`unknown`（分类未知）和 `system`（系统顺序）。**采集 UHD 620 基线时，要核对 `integrated`、`match` 和实际型号。** 在其他设备上得到的 `frame_timing pass` 只说明该设备的帧间隔达标。
 - 两种模式都使用独立的演示输入。右键猫或托盘图标可取消。切换供电、挂起或显示环境变化会中止测试。退出码 0 且报告末行有 `status` 和 `complete` 才表示流程完整。普通启动不写报告。
 - 按[实机验收记录方法](PROTOTYPE.md#实机验收记录方法)补记提交号、CPU、驱动、内存通道、缩放比例、私有工作集、GPU 引擎和响应延迟。UHD 620、双显卡实机、桌面透明合成与美术评审尚待验收。
 
