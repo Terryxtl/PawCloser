@@ -40,14 +40,24 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&data));
         unsigned solid=0,partial=0,shadow=0,prop=0,gold[2]{},paws[2]{};
-        unsigned grip=0,ledge[2]{},fade=0;
+        unsigned grip=0,ledge[2]{},fade=0,irisWidth[2]{};
         bool valid=true;
         for(UINT y=0;y<d.Height;y++){
             auto row=static_cast<unsigned char*>(data.pData)+data.RowPitch*y;
+            unsigned run=0;
             for(UINT x=0;x<d.Width;x++){
                 auto p=row+4*x;
                 if(p[0]>p[3] || p[1]>p[3] || p[2]>p[3]) valid=false;
                 if(x==0 || y==0 || x+1==d.Width || y+1==d.Height) valid&=p[3]==0;
+                int side=x>=d.Width/2;
+                bool amber=p[3]==255 && p[2]>211 && p[1]>138 && p[0]<110 && y<d.Height*(step>=14?7:8)/10;
+                // MSAA can produce isolated amber pixels where other colours
+                // meet. A visible iris spans adjacent pixels inside one half.
+                if(!amber || x==d.Width/2) run=0;
+                if(amber) {
+                    ++gold[side];eyeRows+=y;
+                    irisWidth[side]=std::max(irisWidth[side],++run);
+                }
                 if(!p[3]) continue;
                 if(p[3]<255){
                     if(p[0]+p[1]+p[2]>0) {
@@ -64,7 +74,6 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                     if(step==17 && p[0]>p[2]+10 && p[0]>p[1] && p[0]<135) ++prop;
                 }
                 top=std::min(top,y);
-                int side=x>=d.Width/2;
                 if(step>=14 && p[2]>190 && p[1]>160 && p[0]>135) {
                     // Paw above the mouse shell and two separate socks above the rim.
                     if(x>d.Width*68/100 && x<d.Width*76/100 && y>d.Height*81/100 && y<d.Height*84/100) ++grip;
@@ -72,7 +81,6 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                     if(dx>d.Width/10 && dx<d.Width/5 && y>d.Height*78/100 && y<d.Height*86/100)
                         ++ledge[side];
                 }
-                if(p[2]>211 && p[1]>138 && p[0]<110 && y<d.Height*(step>=14?7:8)/10) {++gold[side];eyeRows+=y;}
                 if(y>d.Height*4/5 && p[2]>195 && p[1]>165 && p[0]>138) ++paws[side];
             }
         }
@@ -87,10 +95,10 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
             }
             if(step==14) valid&=grip==0;
             if(step==15) valid&=grip>area/2200;
-            if(step==16) valid&=gold[0]==0 && gold[1]>8;
+            if(step==16) valid&=irisWidth[0]<3 && irisWidth[1]>=3 && gold[1]>8;
             if(step==17) valid&=ledge[0]>area/800 && ledge[1]>area/800;
-            if(step==18) valid&=gold[1]==0;
-            if(step==19) valid&=gold[0]+gold[1]==0 && fade>0;
+            if(step==18) valid&=gold[0]>0 && irisWidth[1]<3;
+            if(step==19) valid&=irisWidth[0]<3 && irisWidth[1]<3 && fade>0;
         }
         else if(step<8 || step==13) valid&=solid>area/5 && solid<area/3;
         else valid&=solid>area/9 && solid<area/5;
@@ -113,8 +121,8 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         if(!valid) {
             std::fprintf(stderr,"step %d: solid %u partial %u shadow %u gold %u/%u paws %u/%u\n",
                          step,solid,partial,shadow,gold[0],gold[1],paws[0],paws[1]);
-            if(step>=14) std::fprintf(stderr,"%s: prop %u grip %u ledge %u/%u fade %u\n",
-                views[step-14].name,prop,grip,ledge[0],ledge[1],fade);
+            if(step>=14) std::fprintf(stderr,"%s: prop %u grip %u ledge %u/%u fade %u iris width %u/%u\n",
+                views[step-14].name,prop,grip,ledge[0],ledge[1],fade,irisWidth[0],irisWidth[1]);
             throw std::runtime_error("NPR pixel check failed");
         }
     }
