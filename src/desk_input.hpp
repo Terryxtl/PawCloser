@@ -15,6 +15,7 @@ class DeskInput {
     static constexpr double dt=1./240;
     bool pending=false;
     int next=0,cooldown=0;
+    bool audible[2]{};
     int mouseTicks=0,cueTicks=0;
     unsigned held=0;
     int clicks=0,debounce=0;
@@ -55,6 +56,11 @@ public:
         dx=std::clamp(dx+m.dx,-160.,160.);
         dy=std::clamp(dy+m.dy,-160.,160.);
     }
+    void suppressTyping() {
+        pending=false;
+        audible[0]=audible[1]=false;
+        if(sound==DeskSound::Tap) sound=DeskSound::Silent;
+    }
     void cancel() {
         pending=false;
         held=0;
@@ -65,11 +71,12 @@ public:
     }
     void tick(bool ready,bool gripping) {
         if(cooldown) --cooldown;
-        for(int& t:age) if(t<length) {
-            if(++t==29) sound=DeskSound::Tap;
+        for(int i=0;i<2;i++) {
+            if(age[i]<length && ++age[i]==29 && audible[i]) sound=DeskSound::Tap;
         }
         if(ready && pending && !cooldown) {
             age[next]=0;
+            audible[next]=true;
             next=1-next;
             pending=false;
             cooldown=length/2;

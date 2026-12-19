@@ -416,7 +416,8 @@ public:
         clearIntent();
         signals.setTyping(!live && typing);
     }
-    void clearIntent() {input.cancel();input.takeSound();}
+    void suppressTyping() {input.suppressTyping();}
+    void clearIntent() {suppressTyping();input.cancel();input.takeSound();}
     bool listening() const {return live && move==Move::Desk && !approaching();}
     void tap() {if(listening()) input.tap();}
     void mouse(MouseChange m) {if(listening()) input.mouse(m);}

@@ -76,7 +76,7 @@ class App {
         if(hidden) {
             metrics.pause();
             input.pause();
-            workbench.clearIntent();
+            input.clear(workbench);
             DeskAudio::stop();
             if(pressed) ReleaseCapture();
             ShowWindow(hwnd,SW_HIDE);
@@ -86,25 +86,22 @@ class App {
             dirty=true;
         }
     }
-    void resize(int x,int y) {
-        int w=MulDiv(400,percent,100);
-        SetWindowPos(hwnd,HWND_TOPMOST,x,y,w,MulDiv(340,percent,100),SWP_NOACTIVATE);
+    void resize(POINT anchor,int scale) {
+        if(!placeDesktop(hwnd,anchor,scale)) return;
+        percent=scale;
         rebuild=true;
     }
-    void home() {
-        RECT area{}; SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
-        resize(area.right-4*percent-20,area.bottom-MulDiv(340,percent,100)-12);
+    void home(int scale) {
+        RECT area{};
+        if(SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0))
+            resize({area.right-20,area.bottom-12},scale);
     }
     Point pointer() const {
         POINT p{}; GetCursorPos(&p); ScreenToClient(hwnd,&p);
         return {p.x/(2.*percent)-1.,p.y/(1.7*percent)-1.};
     }
     void setPass(bool on) {
-        auto style=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-        if(on) style|=WS_EX_TRANSPARENT;
-        else style&=~LONG_PTR(WS_EX_TRANSPARENT);
-        SetWindowLongPtrW(hwnd,GWL_EXSTYLE,style);
-        pass=on;
+        if(setTransparent(hwnd,on)) pass=on;
     }
     void report() {
         auto stats=metrics.finish();
@@ -164,7 +161,7 @@ class App {
         sep(); item(Quit,L"退出");
         POINT pos{}; GetCursorPos(&pos);
         inMenu=true;
-        if(input.enabled()) workbench.clearIntent();
+        if(input.enabled()) input.clear(workbench);
         SetForegroundWindow(hwnd);
         UINT cmd=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,pos.x,pos.y,0,hwnd,nullptr);
         inMenu=false;
@@ -206,15 +203,15 @@ class App {
         case Return: if(working) workbench.retreat(); else motion.retreat(); break;
         case Tap: typing=!typing; motion.setTyping(typing); workbench.setTyping(typing); break;
         case Pass: setPass(!pass); break;
-        case Reset: setPass(false); percent=100; home(); break;
+        case Reset: setPass(false); home(100); break;
         case Measure: metrics.start(); break;
         case Report: report(); break;
         case Quit: DestroyWindow(hwnd); break;
         case SavePower: saver=!saver; rebuild=true; break;
         case Small: case Normal: case Large:{
-            RECT r{}; GetWindowRect(hwnd,&r);
-            percent=cmd==Small?40:cmd==Normal?100:140;
-            resize(r.right-percent*4,r.bottom-MulDiv(340,percent,100)); break;
+            RECT r{};
+            if(GetWindowRect(hwnd,&r)) resize({r.right,r.bottom},cmd==Small?40:cmd==Normal?100:140);
+            break;
         }
         case AutoGPU: case FastGPU: case LowGPU: case SystemGPU:
             pref=Preference(cmd-AutoGPU); rebuild=true; break;
@@ -240,7 +237,7 @@ class App {
             // Foreground raw input requires the system's cleanup path.
             return DefWindowProcW(hwnd,msg,w,l);
         case WM_INPUT_DEVICE_CHANGE:
-            if(w==GIDC_REMOVAL) workbench.clearIntent();
+            if(w==GIDC_REMOVAL) input.clear(workbench);
             return 0;
         case WM_WTSSESSION_CHANGE:
             if(w==WTS_SESSION_LOCK || w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT)
@@ -253,6 +250,7 @@ class App {
         case WM_NCHITTEST: return pass?HTTRANSPARENT:HTCLIENT;
         case WM_ERASEBKGND: return 1;
         case WM_LBUTTONDOWN:{
+            if(input.enabled()) input.clear(workbench);
             RECT r{};GetWindowRect(hwnd,&r);GetCursorPos(&down);
             origin={r.left,r.top};pressed=true;drag=false;SetCapture(hwnd);return 0;
         }
@@ -266,7 +264,7 @@ class App {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            if(input.enabled()) workbench.clearIntent();
+            if(input.enabled()) input.clear(workbench);
             pressed=false;return 0;
         case WM_LBUTTONUP:
             if(pressed && !drag) {
@@ -281,7 +279,7 @@ class App {
         case WM_RBUTTONUP: menu();return 0;
         case trayMessage:
             if(l==WM_RBUTTONUP) menu();
-            if(l==WM_LBUTTONUP) {setPass(false);home();}
+            if(l==WM_LBUTTONUP) {setPass(false);home(percent);}
             return 0;
         case WM_PAINT: {
             PAINTSTRUCT paint{};
@@ -331,7 +329,7 @@ public:
         if(!RegisterClassW(&wc)) return 1;
         if(!CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_NOREDIRECTIONBITMAP,
                wc.lpszClassName,L"PawCloser",WS_POPUP,0,0,400,340,nullptr,nullptr,instance,this)) return 1;
-        home();
+        home(percent);
         ShowWindow(hwnd,SW_SHOWNOACTIVATE);
         using Clock=std::chrono::steady_clock;
         auto last=Clock::now(),next=last;
@@ -367,6 +365,7 @@ public:
                 if(preview) {
                     if(benchmark.active()) scene=benchmark.study.advance(dt);
                     else if(working) {
+                        input.poll(workbench);
                         workbench.aim(pointer());
                         scene=workbench.advance(dt);
                         auto sound=workbench.takeSound();
