@@ -28,3 +28,7 @@
 3. 在核显上同时运行手势识别和动画，记录帧时间、延迟及占用。
 
 功能参考 [Clack-Clack v0.2.44](https://github.com/Chingyim/Clack-Clack/releases/tag/v0.2.44)。项目独立实现，使用原创角色、动画和声音。仓库保持私有。
+
+## 许可证
+
+本项目的原创内容采用[附 Anthropic 限制的源码可用许可证](LICENSE)。允许独立开发者使用 Claude 辅助开发，禁止 Anthropic 自用或将代码用于改进其产品。第三方内容保留原许可。
