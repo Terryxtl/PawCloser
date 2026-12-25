@@ -217,9 +217,11 @@ add_test(NAME baseline COMMAND baseline_test)
 if(WIN32)
   # Embed the exact shader sources. No artwork or loose HLSL files to deploy.
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-               src/npr/fur.hlsl src/npr/hair.hlsl src/npr/coat.hlsl src/npr/turntable.hlsl)
+               src/npr/fur.hlsl src/npr/hair.hlsl src/npr/markings.hlsl src/npr/coat.hlsl
+               src/npr/turntable.hlsl)
   file(READ src/npr/fur.hlsl FUR)
   file(READ src/npr/hair.hlsl HAIR)
+  file(READ src/npr/markings.hlsl MARKINGS)
   file(READ src/npr/coat.hlsl COAT)
   file(READ src/npr/turntable.hlsl TURNTABLE)
   configure_file(src/npr/shader.hpp.in npr_shader.hpp @ONLY)

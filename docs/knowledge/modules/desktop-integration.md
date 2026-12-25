@@ -50,6 +50,6 @@ The app and `PawCloserPanel.exe` always ship together (owner, 2026-12-25). Packa
 
 ## Building with MSVC
 
-MSVC rejects a string literal over 16 KB (C2026), while Clang and GCC accept it. `src/npr/shader.hpp.in` therefore uses one literal per HLSL file. `coat.hlsl` is about 15 KB: split it before it passes 16,380 bytes, as was done with `hair.hlsl`. A new HLSL file also goes into `CMakeLists.txt`, `shader.hpp.in` and `tools/frame.hpp`. Build with Visual Studio before pushing, because Windows CI does.
+MSVC rejects a string literal over 16 KB (C2026), while Clang and GCC accept it. `src/npr/shader.hpp.in` therefore uses one literal per HLSL file. Split a file before it passes 16,380 bytes, as was done with `hair.hlsl` and `markings.hlsl`. A new HLSL file also goes into `CMakeLists.txt`, `shader.hpp.in` and `tools/frame.hpp`. Build with Visual Studio before pushing, because Windows CI does.
 
 `ctest --test-dir build -j 16 -R "board|text|settings_win|desktop_win|cats_win|desk_input"`. Sheet of all boards: `turntable --boards 100 35`, raw RGB at 1200 × 1020.

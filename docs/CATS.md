@@ -51,7 +51,7 @@
 | 部分 | 内容 |
 | --- | --- |
 | [breeds.hpp](../src/npr/breeds.hpp) | 每只猫的花纹、体形、性格、招呼、速度和音高 |
-| [fur.hlsl](../src/npr/fur.hlsl) | C++ 与着色器共用的毛色参数。花纹由 [coat.hlsl](../src/npr/coat.hlsl) 按体表坐标计算，边缘的毛茬来自 [hair.hlsl](../src/npr/hair.hlsl)，不用贴图 |
+| [fur.hlsl](../src/npr/fur.hlsl) | C++ 与着色器共用的毛色参数。花纹由 [markings.hlsl](../src/npr/markings.hlsl) 按体表坐标计算，白斑在 [coat.hlsl](../src/npr/coat.hlsl) 中叠加，边缘的毛茬来自 [hair.hlsl](../src/npr/hair.hlsl)，不用贴图 |
 | [handoff.hpp](../src/npr/handoff.hpp) | 约 11.9 秒的双猫时间轴：进场、碰额头、离场、落座 |
 | [deck.hpp](../src/npr/deck.hpp) | 打碟台尺寸、落爪和四种演奏方式 |
 | [beat.hpp](../src/beat.hpp) | 100 Hz 起音强度、自相关测速、相位折叠 |

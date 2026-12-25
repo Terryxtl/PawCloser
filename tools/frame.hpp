@@ -20,6 +20,7 @@ static float smoothstep(float lo,float hi,float x) {
 }
 static Vec lerp(Vec a,Vec b,float t){return a+(b-a)*t;}
 #include "../src/npr/hair.hlsl"
+#include "../src/npr/markings.hlsl"
 #include "../src/npr/coat.hlsl"
 
 class Frame {
