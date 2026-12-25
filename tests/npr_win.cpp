@@ -207,7 +207,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                 top=std::min(top,y);
                 if(step>=14 && p[2]>190 && p[1]>160 && p[0]>135) {
                     // Paw above the mouse shell and two separate socks over the edge.
-                    if(x>d.Width*68/100 && x<d.Width*76/100 && y>d.Height*81/100 && y<d.Height*84/100) ++grip;
+                    if(x>d.Width*24/100 && x<d.Width*32/100 && y>d.Height*81/100 && y<d.Height*84/100) ++grip;
                     UINT dx=side?x-d.Width/2:d.Width/2-x;
                     if(dx>d.Width*15/100 && dx<d.Width/4 && y>d.Height*62/100 && y<d.Height*76/100)
                         ++ledge[side];

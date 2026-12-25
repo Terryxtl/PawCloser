@@ -96,6 +96,11 @@ public:
         float u=((x-p.x)/scale-200)/104,v=((y-p.y)/scale-154)/98;
         return y<bar && u*u+v*v<1;
     }
+    // Close enough to play with the cat. The taskbar itself is for work.
+    bool beside(const Place& p,int x,int y) const {
+        float u=((x-p.x)/scale-200)/180,v=((y-p.y)/scale-154)/170;
+        return y<bar && u*u+v*v<1;
+    }
     // A point of the screen as seen from the peeking cat.
     Point gaze(int x,int y) const {
         auto along=[](float d,float reach) {return double(d/reach);};

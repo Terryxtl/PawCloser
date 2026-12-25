@@ -13,7 +13,7 @@ struct Key {int row,col;};
 struct Phrase {
     static constexpr double period=2.62;
     static constexpr double onset[]={0,.27,.49,.84,1.18,1.39,1.63,1.94};
-    static constexpr Key keys[]={{3,7},{2,3},{2,9},{3,2},{1,8},{2,4},{3,8},{1,3}};
+    static constexpr Key keys[]={{3,8},{2,4},{2,10},{3,3},{1,9},{2,5},{3,9},{1,4}};
 };
 struct Spring {
     double x=0,v=0;
@@ -68,6 +68,8 @@ public:
     }
     void track(bool active) {tracking=active;}
     void beckon(Point cursor,double duration) {aim(cursor);hold=duration;}
+    void stay(double duration) {hold=std::max(hold,duration);}
+    void within(double duration) {hold=std::min(hold,duration);}
     void retreat() {hold=0;}
     bool approaching() const {return hold>0;}
     double focus() const {return engaged.x;}

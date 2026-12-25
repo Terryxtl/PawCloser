@@ -1,6 +1,8 @@
 #pragma once
-#include "route.hpp"
+#include "mouse.hpp"
 #include "rig.hpp"
+#include "murmur.hpp"
+#include "eyes.hpp"
 #include "../behavior.hpp"
 
 namespace paw::npr {
@@ -54,23 +56,39 @@ struct Den {
 };
 // Stand the tail up from the base and leave a hook at the tip.
 inline void raiseTail(Posture& p,float k) {
-    constexpr float curl[]={.5f,1.9f,1.9f,1.0f,.2f,-.4f};
-    for(int i=0;i<6;i++) p.tail[i].curl+=curl[i]*k*(1-p.tail[i].unfold);
+    for(auto& j:p.tail) j.up=std::max(j.up,k*(1-j.down-j.wrap));
 }
 // Layer onto a fresh route sample. All windows have zero speed at their ends.
 // Channels never share one envelope. The eyes start, the head follows and
 // the body and tail arrive last, so a pose settles instead of switching on.
-inline void perform(Scene& scene,Behavior action,float t) {
+inline void perform(Scene& scene,Behavior action,float t,const Style& style={}) {
     using B=Behavior;
     auto& p=scene.pose;
     auto window=[&](float a,float b,float c,float d) {
         return ease((t-a)/(b-a))*ease((d-t)/(d-c));
     };
-    auto wave=[&](float cycles,float delay=0) {return std::sin(2*pi*(cycles*t-delay));};
-    float hold=window(0,.28f,.72f,1);
-    float lead=window(0,.20f,.66f,.92f),late=window(.08f,.38f,.74f,1);
+    // While a leaf dwells the envelopes stand still and only its rhythm runs.
+    // Whatever moves then must repeat within dwell(action).period.
+    const float run=t+style.lap;
+    // The rhythm repeats, the way it is played does not. Flow never jumps back,
+    // so irregularities drawn from it carry on from lap to lap.
+    const float period=dwell(action).period;
+    const float flow=run+style.laps*period;
+    auto vary=[&](float every,uint32_t channel) {return murmur(style.whim+flow/every,channel);};
+    // Zero until the dwell has gone on for some laps, for what only a long one shows.
+    auto after=[&](float laps) {
+        return period>0?ease(style.laps+style.lap/period-laps):0.f;
+    };
+    auto wave=[&](float cycles,float delay=0) {return std::sin(2*pi*(cycles*run-delay));};
+    // For the head and the body. Paws, lids and the jaw keep the plain window.
+    auto carried=[&](float a,float b,float c,float d) {
+        return arrive((t-a)/(b-a))*(1-arrive((t-c)/(d-c)));
+    };
+    float hold=carried(0,.28f,.72f,1);
+    float lead=carried(0,.20f,.66f,.92f),late=carried(.08f,.38f,.74f,1);
     // Steps to and from a short outing, on an even clock.
     float outing=std::clamp(std::min(t,1-t)/.34f,0.f,1.f);
+    express(p.eyes,action,t);
     // Reserve headroom before a pronounced tilt or a raised tail.
     switch(action) {
     case B::Breath: case B::Yawn: case B::Scratch: case B::KeyPlay: case B::MousePlay:
@@ -78,17 +96,18 @@ inline void perform(Scene& scene,Behavior action,float t) {
         scene.margin=.06f*hold;
         break;
     case B::Pounce: scene.margin=.11f*hold;break;
-    case B::Roll: scene.margin=.07f*hold;break;
+    case B::Roll: scene.margin=.13f*window(0,.24f,.76f,1);break;
     case B::Rub: scene.margin=.03f*hold;break;
     default: break;
     }
     float beat=.5f-.5f*wave(4,-.25f);
-    auto eyes=[&](float x){p.blink=std::max(p.blink,x);};
+    auto eyes=[&](float x){p.blink=std::max(p.blink,std::min(x,1.f));};
     // Pass the swing down the chain, growing towards the tip.
     auto tail=[&](float cycles,float sweep,float curl) {
         for(int i=0;i<6;i++) {
-            p.tail[i].sweep+=sweep*(.7f+.12f*i)*(cycles?wave(cycles,.045f*i):1);
-            p.tail[i].curl+=curl;
+            p.tail[i].sweep+=sweep*(cycles?(.45f+.17f*i)*wave(cycles,.075f*i):.7f+.12f*i);
+            // Seated, sweep is mostly depth. Curl shows the swing from the front.
+            p.tail[i].curl+=curl+(cycles?.4f*sweep*(.45f+.17f*i)*wave(cycles,.075f*i+.15f)*(1-p.tail[i].unfold):0);
         }
     };
     // Hold a forepaw against the head. The hold is given in the rest space of
@@ -110,7 +129,7 @@ inline void perform(Scene& scene,Behavior action,float t) {
     };
     // One lap: reach down, draw the tongue up over the fur and flick it back in.
     // Returns the nod that goes with it, from -1 at the bottom to 1 at the top.
-    auto lap=[&](float u,float k,float reach=1) {
+    auto lick=[&](float u,float k,float reach=1) {
         float out=ease(u/.24f)*ease((1-u)/.26f),rise=ease((u-.26f)/.46f);
         p.tongue=std::max(p.tongue,reach*k*out);
         p.lick+=k*out*(-.85f+1.35f*rise);
@@ -132,16 +151,22 @@ inline void perform(Scene& scene,Behavior action,float t) {
     }
     case B::Blink: eyes(window(.12f,.34f,.42f,.92f));break;
     case B::EarFlick:
-        p.ears[0]+=1.6f*window(0,.18f,.23f,.48f);
-        p.ears[1]+=1.2f*window(.37f,.55f,.62f,1);
+        // Twice in quick succession, then the other ear once.
+        p.ears[0]+=1.7f*window(0,.13f,.16f,.32f)+1.1f*window(.27f,.38f,.41f,.60f);
+        p.ears[1]+=1.2f*window(.46f,.60f,.65f,1);
         p.tilt+=.05f*window(.05f,.30f,.40f,.95f);break;
     case B::Yawn: {
         // Tuck the chin, stretch up into the yawn, then smack the lips.
-        float tuck=window(0,.14f,.16f,.38f),open=window(.16f,.46f,.62f,.80f);
+        float tuck=window(0,.14f,.16f,.38f),open=window(.16f,.46f,.62f,.78f);
         float smack=window(.84f,.89f,.90f,.96f)+.7f*window(.92f,.955f,.96f,1);
-        p.jaw=open+.16f*smack;
+        p.jaw=open+.26f*smack;
+        // The tip of the tongue wets the lips.
+        p.tongue=std::max(p.tongue,.42f*window(.835f,.88f,.90f,.95f));p.lick+=.5f*window(.86f,.90f,.91f,.95f);
         p.nod+=.13f*tuck-.34f*open+.09f*window(.74f,.87f,.90f,1);
         p.lean+=9*open-4*tuck;p.squash+=.05f*tuck-.055f*open;p.tilt+=.10f*open;
+        // The stretch trembles at its peak.
+        float shiver=window(.42f,.50f,.58f,.66f)*wave(27);
+        p.nod+=.007f*shiver;p.tilt+=.006f*shiver;
         p.neck.y+=3*open;p.breath+=1.6f*open;
         for(auto& ear:p.ears) ear-=1.7f*open;
         for(int i=0;i<2;i++) for(int j=0;j<4;j++) p.articulation[i].toe[j].splay+=.12f*(j-1.5f)*open;
@@ -153,26 +178,39 @@ inline void perform(Scene& scene,Behavior action,float t) {
         // strokes, a short look at the result, then two more.
         float raise=window(0,.17f,.85f,1);
         float first=window(.15f,.19f,.53f,.55f),second=window(.62f,.65f,.81f,.83f);
-        float u=t<.58f?cycle((t-.15f)/.10f):cycle((t-.62f)/.105f);
-        float stroke=lap(u,std::max(first,second)),rest=window(.52f,.58f,.60f,.66f);
+        float u=t<.58f?cycle((run-.15f)/.10f+.11f*vary(.10f,1)):cycle((t-.62f)/.105f);
+        // During a long wash it stops now and then to look the paw over.
+        float muse=ease((vary(.45f,2)-.30f)/.30f)*after(2);
+        float size=.86f+.20f*vary(.10f,3);
+        float stroke=size*lick(u,std::max(first,second)*(1-muse));
+        float rest=std::max(window(.52f,.58f,.60f,.66f),.8f*muse);
         p.nod+=(.26f-.075f*stroke-.16f*rest)*lead;p.lean+=(4-2*stroke)*lead;
-        p.neck.y-=(6-4*rest)*lead;p.squash+=.04f*late;p.tilt+=(.12f+.04f*stroke)*lead;p.yaw-=.16f*lead;
+        p.neck.y-=(6-4*rest)*lead;p.squash+=.04f*late;p.tilt+=(.12f+.04f*stroke)*lead;p.yaw-=(.16f-.05f*vary(.23f,4))*lead;p.tilt+=.05f*vary(.31f,5)*lead;
         p.balance+=6*late;p.bend+=.05f*late;p.twist-=.06f*late;
         eyes(lead*(.92f-.55f*rest));
-        carry(0,{{-10,126,114},{-.55f,-.30f,.85f},{.20f,1,.30f}},raise,{-.9f,-.7f,.1f});
+        carry(0,{{-10+2.5f*vary(.17f,6),126,114},{-.55f,-.30f,.85f},{.20f,1,.30f}},raise,{-.9f,-.7f,.1f});
+        // Spread the toes to get at the fur between them.
+        for(int j=0;j<4;j++) p.articulation[0].toe[j].splay+=.10f*(j-1.5f)*raise*(.5f+.5f*vary(.19f,7));
         break;
     }
     case B::WashFace: {
         // Wet the paw, then wipe from the brow to the muzzle three times. It
         // leaves the fur on the way back up.
-        float raise=window(0,.15f,.84f,1),wet=1-ease((t-.29f)/.07f);
-        float stroke=lap(cycle((t-.13f)/.09f),window(.12f,.16f,.29f,.31f));
-        float wash=window(.30f,.38f,.80f,.90f),turn=2*pi*(t-.36f)/.155f;
-        float low=wash*(.5f-.5f*std::cos(turn)),away=wash*std::max(0.f,-std::sin(turn));
+        // In a long wash the paw goes back to the tongue every few wipes.
+        float again=ease((vary(.62f,1)-.05f)/.55f)*after(1)*window(.30f,.42f,.70f,.84f);
+        float raise=window(0,.15f,.84f,1),wet=std::max(1-ease((t-.29f)/.07f),again);
+        float stroke=lick(again>0?cycle((run-.13f)/.0775f):cycle((t-.13f)/.09f),
+                          std::max(window(.12f,.16f,.29f,.31f),ease((again-.7f)/.3f)));
+        // Down is a firm drag, up a quick return. Some wipes stop short.
+        float wash=window(.30f,.38f,.80f,.90f)*(1-again),turn=2*pi*((run-.36f)/.155f+.05f*vary(.155f,2));
+        turn-=.28f*std::sin(turn);
+        float low=wash*(.5f-.5f*std::cos(turn))*(.90f+.10f*vary(.155f,3)),away=wash*std::max(0.f,-std::sin(turn));
         p.tilt-=(.10f*lead+.17f*wash*(1-low));p.nod+=(.24f-.07f*stroke)*lead-.10f*wash*(1-low);
         p.yaw+=(.14f+.08f*low)*lead;p.balance-=7*late;p.neck.y-=4*lead;
         p.ears[1]-=.9f*wash*(1-low);eyes(window(.06f,.20f,.82f,.95f));
-        Hold brow{{46,226,90},{.45f,.10f,1},{-.50f,.85f,-.1f}},cheek{{30,163,99},{.30f,-.25f,1},{-.75f,.62f,.1f}};
+        // Each wipe starts somewhere else between the brow and the ear.
+        float up=vary(.155f,4);
+        Hold brow{{46+4*up,226+6*up,90-5*up},{.45f,.10f,1},{-.50f,.85f,-.1f}},cheek{{30,163,99},{.30f,-.25f,1},{-.75f,.62f,.1f}};
         auto wipe=merge(brow,cheek,low);
         wipe.sole=wipe.sole+Vec{9,0,17}*away;
         carry(1,merge(wipe,{{10,126,114},{.55f,-.30f,.85f},{-.20f,1,.30f}},wet),raise,{.9f,-.65f,.25f});
@@ -180,12 +218,14 @@ inline void perform(Scene& scene,Behavior action,float t) {
     }
     case B::Groom: {
         // Long licks up the shoulder, with the torso curving out to meet them.
-        float stroke=lap(cycle((t-.20f)/.12f),window(.18f,.23f,.78f,.81f),.72f);
-        p.yaw+=.68f*hold;p.nod+=(.34f-.09f*stroke)*hold;p.balance-=9*late;
+        float stroke=(.88f+.20f*vary(.12f,1))*lick(cycle((run-.20f)/.12f+.10f*vary(.12f,2)),window(.18f,.23f,.78f,.81f),.72f);
+        // Work along the shoulder instead of on one spot.
+        float place=vary(.33f,3);
+        p.yaw+=(.68f+.05f*place)*hold;p.nod+=(.34f-.09f*stroke+.025f*place)*hold;p.balance-=9*late;
         p.twist-=.16f*late;p.bend-=(.09f+.02f*stroke)*late;
         p.neck=p.neck+Vec{8,0,5}*hold;p.tilt-=(.10f-.05f*stroke)*hold;
         p.lean-=4*hold;eyes(lead);
-        p.ears[1]-=.6f*lead;tail(1,.16f*late,0);break;
+        p.ears[1]-=.6f*lead;tail(1/.48f,.16f*late,0);break;
     }
     case B::Shake: {
         // The twist starts at the nose and runs out along the tail.
@@ -201,10 +241,13 @@ inline void perform(Scene& scene,Behavior action,float t) {
         break;
     }
     case B::Scratch: {
-        // Rub behind the cheek with the pad, leaning the head into it.
-        float rub=.5f+.5f*wave(8);
+        // Rub behind the cheek with the pad, leaning the head into it. Two bouts,
+        // with a moment to enjoy the first.
+        float bout=window(.14f,.24f,.42f,.48f)+window(.53f,.60f,.74f,.82f);
+        float rub=.5f+.5f*std::sin(2*pi*(9*run+.12f*vary(.11f,1)))*bout*(.85f+.15f*vary(.11f,2));
         p.tilt+=(.30f+.05f*rub)*lead;p.nod+=.10f*lead;p.balance+=8*late;
         p.bend+=.08f*late;p.neck.x-=4*lead;p.yaw+=.10f*lead;
+        p.tilt+=.05f*window(.44f,.51f,.54f,.62f);
         p.ears[0]-=(.8f+.6f*rub)*lead;p.ears[1]-=.5f*late;eyes(lead);
         Hold low{{-68,176,74},{-.75f,-.15f,.8f},{.15f,1,.1f}},high{{-64,206,72},{-.75f,.05f,.8f},{.25f,1,-.05f}};
         carry(0,merge(low,high,rub),window(0,.20f,.80f,1),{-.8f,-.7f,.3f});
@@ -245,7 +288,7 @@ inline void perform(Scene& scene,Behavior action,float t) {
             p.hipShift+=5*wave(5)*window(.18f,.26f,.34f,.42f);
             p.breath+=.9f*wave(3)*loaf;
             // Doze off, catch the falling head and give in again.
-            float nap=window(.34f,.56f,.57f,.62f),again=window(.63f,.76f,.84f,1);
+            float nap=std::pow(window(.34f,.56f,.57f,.62f),1.6f),again=window(.63f,.76f,.84f,1);
             p.nod+=.20f*nap+.15f*again;p.neck.y-=7*(nap+again);p.tilt+=.09f*nap-.06f*again;
             eyes(.5f*loaf+.5f*std::max(nap,again));
             tail(0,.45f*loaf,.10f*loaf);
@@ -264,9 +307,10 @@ inline void perform(Scene& scene,Behavior action,float t) {
             eyes(window(.12f,.40f,.80f,1));
         } else {
             bool belly=action==B::Roll;
-            float over=belly?window(0,.40f,.60f,1):hold;
+            float over=belly?window(0,.40f,.60f,1):window(0,.28f,.72f,1);
             float roll=belly?2.75f:1.42f;
-            p.bodyRoll=-roll*over;
+            // The body flops a little too far and rocks back.
+            p.bodyRoll=-roll*(over+.05f*(belly?window(.34f,.42f,.43f,.55f):window(.22f,.30f,.31f,.42f)));
             // Loose legs hang out from the flank instead of standing on air.
             p.hip=.26f*over;p.shoulder=.24f*over;
             for(int i=0;i<4;i++) {
@@ -276,14 +320,21 @@ inline void perform(Scene& scene,Behavior action,float t) {
                 p.articulation[i].pitch+=.40f*over;
                 for(auto& toe:p.articulation[i].toe) toe.curl+=.35f*over;
             }
-            p.tilt+=(belly?1.05f:.62f)*over;p.yaw-=.30f*over;p.nod+=.10f*over;
+            p.tilt+=(belly?1.05f:.62f)*over;p.yaw-=.30f*over;
+            // Once on its back it turns the face to the viewer.
+            // The forepaws curl up on the chest to make room for it.
+            if(belly) {
+                float face=window(.28f,.45f,.57f,.74f);
+                p.yaw+=.70f*face;
+                for(int i=0;i<2;i++) {p.paw[i].z-=16*face;p.articulation[i].pitch+=.10f*face;}
+            }p.nod+=.10f*over;
             p.breath+=.9f*wave(3)*over;
             eyes(belly?.55f*over:over);
             if(belly) {
                 // Wriggle on the spine and bat at the air.
                 float play=window(.34f,.46f,.56f,.68f);
-                p.bend+=.30f*wave(3)*play;p.yaw+=.22f*wave(3,.1f)*play;
-                for(int i=0;i<2;i++) p.paw[i].z+=14*std::max(0.f,(i?1:-1)*wave(4))*play;
+                p.bend+=(.27f+.07f*vary(.08f,1))*wave(3)*play;p.yaw+=.22f*wave(3,.1f)*play;
+                for(int i=0;i<2;i++) p.paw[i].z+=14*std::max(0.f,(i?1:-1)*wave(4,.03f*i))*play*(.8f+.3f*vary(.07f,2+i));
             }
         }
         break;
@@ -299,12 +350,13 @@ inline void perform(Scene& scene,Behavior action,float t) {
     }
     case B::Look: {
         // Glance, hold and glance back. The eyes arrive before the head.
-        auto glance=[&](float u) {
-            auto to=[&](float a,float b){return ease((u-a)/(b-a));};
+        auto glance=[&](float u,float quick=1) {
+            auto to=[&](float a,float b){return arrive((u-a)/((b-a)*quick));};
             return .9f*to(.06f,.19f)-1.75f*to(.40f,.57f)+.85f*to(.78f,.93f);
         };
         float turn=glance(t);
-        p.gazeX+=glance(t+.05f);p.yaw+=.70f*turn;p.tilt-=.10f*turn;
+        // The eyes leap ahead and roll back as the head catches up with them.
+        p.gazeX+=1.05f*glance(t+.03f,.35f)-.62f*turn;p.yaw+=.70f*turn;p.tilt-=.10f*turn;
         p.twist+=.20f*glance(t-.05f);p.balance+=5*glance(t-.06f);p.neck.y+=3*std::abs(turn);
         p.ears[0]+=.35f*std::abs(turn);p.ears[1]+=.35f*std::abs(turn);
         eyes(.9f*window(.40f,.46f,.47f,.55f));
@@ -313,11 +365,11 @@ inline void perform(Scene& scene,Behavior action,float t) {
     case B::Sniff: {
         // Work from one side to the other.
         auto glide=[](float u) {return (ease((u-.10f)/.18f)-2*ease((u-.44f)/.16f)+ease((u-.80f)/.15f));};
-        float whiff=std::max(0.f,wave(7))*(window(.14f,.22f,.40f,.50f)+window(.54f,.60f,.72f,.80f));
+        float whiff=(.35f*std::max(0.f,wave(7))+.45f*std::max(0.f,wave(14)))*(1+.4f*vary(.07f,1))*(window(.14f,.22f,.40f,.50f)+window(.54f,.60f,.72f,.80f));
         p.lean+=17*hold+4*whiff;p.nod+=.20f*lead-.07f*whiff;p.squash+=.04f*hold;
         p.yaw+=.22f*glide(t);p.twist+=.08f*glide(t-.04f);p.tilt+=.08f*late;
         for(auto& ear:p.ears) ear+=.35f*lead;
-        eyes(.22f*lead);break;
+        break;
     }
     case B::TrackMouse: {
         float x=float(scene.pointer.x),y=float(scene.pointer.y);
@@ -330,14 +382,36 @@ inline void perform(Scene& scene,Behavior action,float t) {
     }
     case B::Explore: case B::Crawl:
         fold(outing,action==B::Crawl?.23f:.67f);
-        p.yaw+=.52f*wave(1)*hold;p.gazeX+=.5f*wave(1,-.06f)*hold;
-        p.nod+=.10f*lead;tail(3,.20f*hold,0);
+        {
+            // Turn to one thing after another and take a moment over each. A cat
+            // that sweeps its head about evenly looks like a lamp.
+            auto to=[&](float a,float b,float u) {return arrive((u-a)/(b-a));};
+            auto scan=[&](float u,float quick=1) {
+                return .38f*to(.12f,.12f+.09f*quick,u)-.20f*to(.31f,.31f+.06f*quick,u)-.80f*to(.45f,.45f+.11f*quick,u)
+                       +.25f*to(.66f,.66f+.06f*quick,u)+.37f*to(.80f,.80f+.11f*quick,u);
+            };
+            float turn=scan(t);
+            p.yaw+=.80f*turn;p.gazeX+=1.1f*scan(t+.012f,.35f)-.5f*turn;
+            p.twist+=.12f*scan(t-.03f);p.tilt-=.08f*turn;
+            // A closer look at the floor between two of them.
+            float down=carried(.37f,.42f,.445f,.50f)+.8f*carried(.70f,.75f,.77f,.83f);
+            p.nod+=.10f*lead+.10f*down;p.gazeY+=.3f*down;
+            for(int i=0;i<2;i++) p.ears[i]+=.5f*carried(.28f+.03f*i,.33f+.03f*i,.38f,.46f)+.4f*carried(.63f,.67f,.71f,.80f);
+            eyes(.9f*window(.455f,.475f,.480f,.505f));
+        }
+        tail(3,.20f*hold,0);
+        // Shift from foot to foot in the order of a walk, one paw at a time.
         for(int i=0;i<4;i++) {
-            float phase=8*pi*t+(i==0||i==3?0:pi);
-            float swing=std::max(0.f,std::sin(phase))*window(.35f,.42f,.58f,.65f);
-            p.paw[i].y+=14*swing;
-            p.paw[i].z-=24*swing*(1+std::cos(phase));
-            if(i<2) p.balance+=(i?-3:3)*swing;
+            constexpr float order[]={.25f,.75f,0,.5f};
+            float u=cycle(4*t-order[i]-.4f),beat=ease(u/.34f);
+            float swing=4*beat*(1-beat)*window(.35f,.42f,.58f,.65f);
+            p.paw[i].y+=13*swing;
+            p.paw[i].z+=9*swing*(1-2*beat);
+            p.articulation[i].pitch+=.35f*swing*(1-beat);
+            for(auto& toe:p.articulation[i].toe) toe.curl+=.3f*swing*(1-beat);
+            // The weight leaves a foot before it lifts.
+            if(i<2) p.balance+=(i?-4:4)*swing;
+            else p.hipShift+=(i==3?-4:4)*swing;
         }
         break;
     case B::TailPlay: {
@@ -350,10 +424,12 @@ inline void perform(Scene& scene,Behavior action,float t) {
             p.tail[i].curl-=.16f*hold;
         }
         p.yaw-=(.55f+.05f*wave(3))*lead;p.twist-=.30f*late;p.bend-=.07f*late;
-        p.nod+=(.30f+.05f*hit)*lead;p.tilt+=.14f*lead;p.balance+=7*late;
+        // The paw and the head draw back before each blow.
+        float cock=window(.17f,.24f,.25f,.33f)+window(.36f,.42f,.43f,.50f)+window(.54f,.62f,.63f,.70f);
+        p.nod+=(.30f+.05f*hit-.05f*cock)*lead;p.tilt+=(.14f+.05f*cock)*lead;p.balance+=7*late;
         p.gazeX-=(.55f+.25f*wave(3,.02f))*lead;p.gazeY+=.50f*lead;p.attention+=.6f*lead;
         float up=window(.10f,.24f,.84f,.97f);
-        p.paw[0]=blend(p.paw[0],{-66+7*pat[1],40-22*hit,58},up);
+        p.paw[0]=blend(p.paw[0],{-66+7*pat[1],40-22*hit+7*cock,58-3*cock},up);
         p.articulation[0].pitch+=(.40f-.55f*hit)*up;
         for(auto& toe:p.articulation[0].toe) toe.curl+=(.34f-.40f*hit)*up;
         p.ears[0]+=.6f*lead;p.ears[1]+=.4f*lead;
@@ -384,33 +460,42 @@ inline void perform(Scene& scene,Behavior action,float t) {
         // Push from the shoulder. The weight arrives after the paw and the
         // whole back rocks with it.
         for(int i=0;i<2;i++) {
-            float k=hold*std::max(0.f,(i?1:-1)*wave(4));
+            float k=window(0,.28f,.72f,1)*std::max(0.f,(i?1:-1)*std::sin(2*pi*(4*run+.035f*vary(.125f,1))))*(.82f+.24f*vary(.125f,2+i));
+            // The paw that bears down opens its toes into the cushion.
+            float push=window(0,.28f,.72f,1)*std::max(0.f,(i?-1:1)*wave(4));
+            for(int j=0;j<4;j++) p.articulation[i].toe[j].splay+=.10f*(j-1.5f)*push;
             p.paw[i].y+=24*k;p.paw[i].z-=5*k;p.articulation[i].pitch+=.42f*k;
             for(auto& toe:p.articulation[i].toe) toe.curl+=.48f*k;
         }
         p.balance-=7*wave(4,.07f)*hold;p.bend-=.07f*wave(4,.09f)*hold;
         p.twist+=.06f*wave(4,.05f)*hold;p.tilt+=.06f*wave(2,.1f)*hold;
-        p.nod+=(.10f+.04f*wave(8,.1f))*lead;p.neck.y-=4*lead;
-        eyes(window(.06f,.26f,.74f,.95f)*(1-.5f*window(.44f,.50f,.54f,.62f)));tail(1.5f,.22f*late,0);
+        p.nod+=(.10f+(.04f+.02f*vary(.125f,4))*wave(8,.1f)+.04f*vary(.6f,5))*lead;p.neck.y-=4*lead;p.tilt+=.05f*vary(.8f,6)*lead;
+        eyes(window(.06f,.26f,.74f,.95f)*(1-.5f*window(.44f,.50f,.54f,.62f)));tail(2,.22f*late,0);
         for(auto& ear:p.ears) ear-=.35f*late;
         break;
     }
     case B::Type: case B::KeyPlay: case B::MousePlay:
+        // The arm is at its full length, so nothing may carry past the goal.
+        hold=window(0,.28f,.72f,1);
         for(int i=0;i<2;i++) {
             bool mouse=action==B::MousePlay;
-            if(action!=B::Type && i!=int(mouse)) continue;
-            Key key=scene.bench.board->like({3,i?2:8});
+            if(action!=B::Type && (i==Bench::mouseHand)!=mouse) continue;
+            Key key=scene.bench.board->like({3,i?3:9});
             Vec target=Bench::key(key,*scene.bench.board);
             float land=window(.22f,.32f,.68f,.78f);
-            float strike=window(.32f,.38f,.62f,.68f)*(i?beat:1-beat);
+            float strike=window(.32f,.38f,.62f,.68f)*(i?1-beat:beat);
             float drop=Bench::stroke*strike;
             if(mouse) {
                 scene.grip=land;
-                target=scene.bench.mouse=Bench::mouseRest+Vec{6*wave(3),0,8*wave(1)}*window(.32f,.42f,.58f,.68f);
-                p.balance+=18*hold;p.yaw+=.24f*hold;drop=0;
+                Vec slide=Vec{-6*wave(3),0,8*wave(1)}*window(.32f,.42f,.58f,.68f);
+                scene.bench.mouse=Bench::mouseRest+slide;
+                scene.bench.mouseYaw=MouseShape::swing*slide.x;
+                target=MouseShape::contact(scene.bench);
+                MouseShape::hold(p.articulation[i],scene.bench,land);
+                p.balance-=18*hold;p.bend-=.12f*hold;p.twist-=.16f*hold;p.yaw-=.24f*hold;drop=0;
             } else {
                 scene.bench.press[i]={key,drop};
-                if(action==B::KeyPlay) p.tilt+=.39f*hold;
+                if(action==B::KeyPlay) p.tilt-=.39f*hold;
             }
             auto& foot=p.paw[i];
             foot=blend(foot,target,window(.10f,.30f,.70f,.90f));
@@ -443,7 +528,7 @@ inline void perform(Scene& scene,Behavior action,float t) {
     case B::Tilt: {
         // One curious tilt, then a smaller one to double-check. The shoulders
         // lean a little the other way.
-        float first=window(.03f,.20f,.46f,.62f),second=window(.52f,.68f,.80f,.98f);
+        float first=carried(.03f,.20f,.46f,.62f),second=carried(.52f,.68f,.80f,.98f);
         p.tilt+=.50f*first-.32f*second;p.nod-=.05f*lead;
         p.bend+=.07f*window(.08f,.28f,.48f,.68f)-.05f*window(.58f,.74f,.82f,1);
         p.neck.x+=5*first-3*second;p.yaw+=.10f*first-.08f*second;
@@ -458,15 +543,15 @@ inline void perform(Scene& scene,Behavior action,float t) {
         p.nod-=.08f*lead;p.squash-=.03f*lead;p.tilt+=.07f*late;eyes(window(.34f,.50f,.62f,.80f));break;
     case B::Shy: {
         // Look away first. Peek back once before facing you again.
-        float peek=window(.46f,.55f,.62f,.72f);
-        p.gazeX-=(.8f-1.3f*peek)*lead;p.gazeY+=.45f*lead*(1-peek);
-        p.nod+=.36f*hold;p.yaw-=(.38f-.12f*peek)*hold;p.tilt+=.12f*late;
+        float peek=carried(.46f,.53f,.62f,.74f);
+        p.gazeX-=(.8f-1.3f*peek)*lead;p.gazeY+=(.38f-.60f*peek)*lead;
+        p.nod+=(.27f-.07f*peek)*hold;p.yaw-=(.38f-.12f*peek)*hold;p.tilt+=.12f*late;
         for(auto& ear:p.ears) ear-=.9f*hold;
-        eyes(.42f*hold*(1-peek));tail(0,.35f*late,0);
+        eyes(.10f*hold*(1-peek));tail(0,.35f*late,0);
         break;
     }
     case B::TailFlick:
-        tail(3,.88f*hold,.20f*hold);
+        tail(3,(.88f+.22f*vary(.17f,1))*hold,.20f*hold);
         for(auto& ear:p.ears) ear-=.7f*lead;
         eyes(.28f*lead);p.gazeX+=.35f*lead;break;
     case B::EarsBack:
@@ -482,24 +567,27 @@ inline void perform(Scene& scene,Behavior action,float t) {
         p.balance+=1.6f*wave(14)*window(.10f,.16f,.30f,.44f);
         break;
     }
-    case B::Rub:
+    case B::Rub: {
         // A slow figure of eight, cheek first.
-        p.lean+=18*hold;p.tilt+=.40f*wave(1)*hold;p.balance-=14*wave(1,.05f)*hold;
+        // Linger where the cheek presses on.
+        auto press=[&](float delay) {float s=wave(1,delay);return s*(1.4f-.4f*s*s);};
+        p.lean+=18*hold;p.tilt+=.40f*press(0)*hold;p.balance-=14*press(.05f)*hold;
         p.yaw+=.20f*wave(2,.12f)*hold;p.nod+=.08f*wave(2)*hold;
         for(auto& ear:p.ears) ear-=.7f*hold;
         eyes(window(.04f,.24f,.80f,1));break;
+    }
     case B::SlowBlink:
         eyes(window(0,.39f,.58f,1));p.nod+=.09f*late;p.tilt+=.06f*late;break;
     case B::WaitPet: {
         float glance=window(.40f,.52f,.62f,.76f);
-        p.nod-=.17f*lead;p.tilt+=(.20f*window(.06f,.28f,.48f,.64f)-.12f*glance)*hold;
+        p.nod-=.17f*lead;p.tilt+=(.20f*carried(.06f,.28f,.48f,.64f)-.12f*glance)*hold;
         p.lean+=5*late;p.attention+=.6f*lead;tail(2,.28f*hold,0);
         eyes(.95f*window(.70f,.78f,.80f,.92f));
         break;
     }
     case B::Slack: {
         // Sag in two steps and catch the chin just before the desk.
-        float first=window(.04f,.34f,.80f,1),second=window(.42f,.68f,.72f,.80f);
+        float first=window(.04f,.34f,.80f,1),second=std::pow(window(.42f,.68f,.70f,.76f),1.6f);
         p.nod+=.18f*first+.16f*second;p.lean-=8*first;p.tilt+=.12f*second;
         p.squash+=.07f*first+.03f*second;p.neck.y-=5*first+6*second;p.bend+=.06f*second;
         eyes(std::max(.55f*first,window(.40f,.58f,.72f,.80f)));
@@ -508,7 +596,7 @@ inline void perform(Scene& scene,Behavior action,float t) {
     }
     case B::Daydream:
         p.gazeX+=.45f*lead;p.gazeY-=.62f*lead;p.yaw+=.34f*hold;p.nod-=.10f*hold;
-        p.tilt-=.17f*late;tail(1,.22f*hold,0);
+        p.tilt-=.17f*late;
         eyes(window(.52f,.57f,.59f,.68f));break;
     case B::Observe:
         p.nod-=.11f*lead;p.attention+=lead;p.lean+=4*late;
@@ -540,6 +628,7 @@ inline void mirror(Posture& p) {
     }
     for(auto k:{&Posture::balance,&Posture::hipShift,&Posture::yaw,&Posture::tilt,
                 &Posture::gazeX,&Posture::twist,&Posture::bend}) p.*k=-(p.*k);
+    p.eyes.wink=-p.eyes.wink;
     p.neck.x=-p.neck.x;
 }
 inline bool symmetric(Behavior b) {
@@ -566,7 +655,7 @@ inline void behaviorPose(Scene& scene,Behavior action,float t,Style style={},con
     auto play=[&](Scene& s,float u) {
         if(flip) mirror(s.pose);
         auto rest=s.pose;
-        perform(s,action,clock(std::max(0.f,u)));
+        perform(s,action,clock(std::max(0.f,u)),style);
         if(!exact(action)) {
             for(auto k:{&Posture::yaw,&Posture::nod,&Posture::tilt,&Posture::lean,&Posture::balance,
                         &Posture::hipShift,&Posture::bend,&Posture::twist,&Posture::hip})
@@ -576,12 +665,16 @@ inline void behaviorPose(Scene& scene,Behavior action,float t,Style style={},con
         if(flip) mirror(s.pose);
     };
     const bool wind=cartoon.anticipation!=0 && !exact(action);
-    Scene past=scene,next=scene;
+    // Flesh trails by a time, not by a share of the leaf.
+    const float second=1000.f/std::max(1,behaviorMs[int(action)]);
+    const float trail=std::min(.05f,.11f*second),ahead=std::min(.06f,.15f*second);
+    Scene past=scene,older=scene,next=scene;
     play(scene,t);
-    play(past,t-.035f);
-    if(wind) play(next,std::min(1.f,t+.05f));
+    play(past,t-trail);
+    play(older,t-2*trail);
+    if(wind) play(next,std::min(1.f,t+ahead));
     auto& p=scene.pose;
-    auto& q=past.pose;
+    auto &q=past.pose,&o=older.pose;
     if(Settle::active(p)) return;
     // Let the follow-through run out before the last contact.
     float loose=ease(t/.06f)*ease((1-t)/.12f);
@@ -592,6 +685,12 @@ inline void behaviorPose(Scene& scene,Behavior action,float t,Style style={},con
     float dip=loose*std::clamp(p.nod-q.nod,-.10f,.10f);
     p.ears[0]+=2.2f*roll-1.2f*dip+.8f*spin;
     p.ears[1]+=-2.2f*roll-1.2f*dip-.8f*spin;
-    for(int i=0;i<6;i++) p.tail[i].sweep-=.22f*i*spin+.10f*i*roll;
+    // The far end of the tail still follows what the head did before.
+    const float roll2=loose*std::clamp(q.tilt-o.tilt,-.12f,.12f),spin2=loose*std::clamp(q.yaw-o.yaw,-.15f,.15f);
+    for(int i=0;i<6;i++) {
+        const float k=i/5.f,s=spin+(spin2-spin)*k,r=roll+(roll2-roll)*k;
+        p.tail[i].sweep-=.22f*i*s+.10f*i*r;
+        p.tail[i].curl+=.10f*i*r*(1-p.tail[i].unfold);
+    }
 }
 } // namespace paw::npr

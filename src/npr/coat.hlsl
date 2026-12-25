@@ -123,7 +123,7 @@ float3 pelt(float3 p,float u,float v,int region,float seam,Fur fur) {
     return lerp(lerp(fur.base,fur.patches,centre*fade),fur.mark,mark*fur.strength*fade);
 }
 float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float blink,float focus,
-            float pupilSize,float gazeX,float gazeY,float jaw,float seam,Fur fur) {
+            float pupilSize,float gazeX,float gazeY,float4 lids,float spark,float jaw,float seam,Fur fur) {
     if(region==Prop) {
         float sun=dot(n,float3(-.393f,.703f,.593f));
         return p*(.72f+.27f*smoothstep(-.3f,.65f,sun));
@@ -200,27 +200,36 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         // Briefly look up at the request. Keep the rim and lids fixed.
         // A wide pupil has less room to move before it meets the rim.
         float room=1.f-.35f*pupilSize;
-        float dx=(p.x<0.f?-1.f:1.f)*.40f*room*gazeX;
-        float dy=-.27f*room*gazeY;
+        float dx=(p.x<0.f?-1.f:1.f)*.44f*room*gazeX-.23f*lids.w;
+        float dy=-.31f*room*gazeY;
         // The slit opens sideways. Its height hardly changes.
         float pupil=sq((u+.09f-dx)/(.13f+.67f*pupilSize))+sq((v-.01f-.10f*focus-dy)/(.74f+.08f*pupilSize));
         float3 iris=lerp(lerp(ink,gold,smoothstep(.92f,1.f,pupil)),ink,
                          smoothstep(.79f,.89f,r+.08f*v));
         float glint=sq(u+.27f-.7f*dx)+sq(v-.38f-.7f*dy-.06f*focus);
         float fleck=sq(u-.22f-.7f*dx)+sq(v+.38f-.7f*dy-.06f*focus);
-        float3 eye=lerp(iris,float3(1.f,.985f,.873f),1.f-smoothstep(.034f,.050f,glint));
-        eye=lerp(eye,float3(1.f,.83f,.54f),.70f*(1.f-smoothstep(.007f,.014f,fleck)));
+        float3 eye=lerp(iris,float3(1.f,.985f,.873f),1.f-smoothstep(.034f+.026f*spark,.050f+.030f*spark,glint));
+        eye=lerp(eye,float3(1.f,.83f,.54f),.70f*(1.f-smoothstep(.007f+.018f*spark,.014f+.022f*spark,fleck)));
+        // Excitement and tears add a third light.
+        float tear=sq(u-.30f-.7f*dx)+sq(v-.20f-.7f*dy);
+        eye=lerp(eye,float3(1.f,.985f,.873f),.85f*smoothstep(.15f,.6f,spark)*(1.f-smoothstep(.006f,.013f,tear)));
         // The upper lid does most of the travel. It keeps a soft arch until
         // the lashes meet, so a sleepy eye never slants into a frown.
-        float lash=.30f*sq(u)-.27f;
+        // A smile pushes the lower lid up, and shut eyes then arch upwards.
+        float wide=lids.x,smile=min(1.f,max(0.f,lids.y));
+        float shut=min(1.f,max(0.f,blink));
+        shut=shut+(1.f-shut)*min(1.f,max(0.f,(p.x<0.f?-1.f:1.f)*lids.z));
+        float lash=(.30f*sq(u)-.27f)*(1.f-smile)+(.10f-.62f*sq(u))*smile;
         // At rest the upper lid just covers the top of the iris.
-        float awake=.98f-.26f*sq(u);
-        float upper=awake+(lash-awake)*blink-2.8f*blink*(1.f-blink)*sq(u);
-        float lower=-1.60f+(lash+1.60f)*blink*blink-.9f*blink*(1.f-blink)*sq(u);
+        // It follows the gaze, down more than up.
+        float awake=.98f-.26f*sq(u)-.17f*max(0.f,gazeY)+.07f*max(0.f,-gazeY)+(wide>0.f?.16f:.62f)*wide;
+        float upper=awake+(lash-awake)*shut-2.8f*shut*(1.f-shut)*sq(u);
+        float rest=-1.60f+(1.26f-.50f*sq(u))*smile*(2.f-smile);
+        float lower=rest+(lash-rest)*shut*shut-.9f*shut*(1.f-shut)*sq(u);
         float open=min(upper-v,v-lower);
         // Open lids sit a little lower, and the lashes move with them.
-        float lidLine=1.f-smoothstep(.045f,.12f,abs(open-.08f*(1.f-blink)));
-        float cover=1.f-smoothstep(-.02f,.08f,open-.10f*(1.f-blink));
+        float lidLine=1.f-smoothstep(.045f,.12f,abs(open-.08f*(1.f-shut)));
+        float cover=1.f-smoothstep(-.02f,.08f,open-.10f*(1.f-shut));
         return lerp(eye,lerp(sable,ink,lidLine),cover);
     } else if(leg){
         float sock=p.y-fur.sock-2.8f*v-1.2f*sin(5.f*u+v)+2.6f*lock;

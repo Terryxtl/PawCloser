@@ -82,11 +82,12 @@ static void detect() {
         auto off=opt;off.enabled[int(Gesture::Beckon)]=false;
         check(call(side,off).action==Gesture::None,"disabled");
         Gestures g;
-        auto first=g.sample(hand(100,Pointing,side),opt,false);
+        for(int t:{100,200,300}) check(g.sample(hand(t,Pointing,side),opt,false).action==Gesture::None,"point too soon");
+        auto first=g.sample(hand(400,Pointing,side),opt,false);
         check(first.action==Gesture::Track,"point");
         auto flip=opt;flip.mirror=false;
-        check(g.sample(hand(200,Pointing,side),flip,false).target.x==-first.target.x,"mirror");
-        check(g.sample(hand(200,Open),opt,false).action==Gesture::None,"duplicate stamp");
+        check(g.sample(hand(500,Pointing,side),flip,false).target.x==-first.target.x,"mirror");
+        check(g.sample(hand(500,Open),opt,false).action==Gesture::None,"duplicate stamp");
         GestureTrace trace;
         for(int i=0;i<30;i++) {
             auto a=g.sample(hand(1000+100*i,Open,side),opt,false,&trace);
@@ -122,7 +123,7 @@ static void detect() {
     }
     Gestures wave;
     int waves=0;
-    for(int i=0;i<25;i++) {
+    for(int i=0;i<30;i++) {
         auto a=wave.sample(hand(4000+80*i,Open,1,.3f+.07f*std::abs(i%10-5)),opt,false);
         if(a.action==Gesture::Wave) ++waves;
         else check(a.action==Gesture::None,"wave confused with high five");
@@ -242,9 +243,11 @@ static bool answers(const Clip& clip,Gesture wanted) {
     for(auto& f:clip) hits+=g.sample(f,{},false).action==wanted;
     return hits>0;
 }
+// Sample period of the clips. Their lengths are counted in periods of 67 ms.
+static int sampleMs=67;
 static Clip repeat(int count,const std::function<HandFrame(uint64_t,float)>& pose) {
     Clip clip;
-    for(int i=0;i<count;i++) clip.push_back(pose(1000+67*i,.067f*i));
+    for(int i=0;i*sampleMs<count*67;i++) clip.push_back(pose(1000+sampleMs*i,.001f*sampleMs*i));
     return clip;
 }
 static void photographs(const char* path) {
@@ -279,8 +282,8 @@ static void photographs(const char* path) {
     expect("photo unrelated poses",0,.03f,other,[](const HandFrame& f) {
         HandGestures g;
         bool any=false;
-        for(int i=0;i<16;i++) {
-            auto a=g.sample(at(f,1000+67*i),{},false).action;
+        for(int i=0;i*sampleMs<16*67;i++) {
+            auto a=g.sample(at(f,1000+sampleMs*i),{},false).action;
             any|=a!=Gesture::None && a!=Gesture::Track;
         }
         return any;
@@ -313,7 +316,7 @@ static void photographs(const char* path) {
                 float u=.5f-.5f*std::cos(2*pi*phase);
                 auto g=curled(f,ms,c.knuckle*u,c.middle*u,c.tip*u);
                 if(c.back) g.confidence*=-1;
-                const int i=n++;
+                const int i=n++*sampleMs/67;
                 if(c.fault && i>=13 && i<(c.fault==4?18:15)) {
                     if(c.fault==1 || c.fault==4) return HandFrame{ms};
                     if(c.fault==2) g.confidence*=.6f;
@@ -344,6 +347,83 @@ static void photographs(const char* path) {
         expect(gain<1.4f?"push: gentle":"push: firm",.80f,1,open,[&](const HandFrame& f) {return answers(push(f),Gesture::Push);});
         expect("push taken for a high five",0,.05f,open,[&](const HandFrame& f) {return answers(push(f),Gesture::Five);});
     }
+    // Nobody holds perfectly still, starts on cue or moves at one speed.
+    auto sway=[&](const HandFrame& f,Gesture wanted,float travel=.4f) {
+        return answers(repeat(24,[&](uint64_t ms,float t) {
+            return moved(f,ms,travel*knuckles(f)*std::sin(2*pi*t/1.5f));
+        }),wanted);
+    };
+    expect("sway: high five",.80f,1,open,[&](const HandFrame& f) {return sway(f,Gesture::Five,.2f);});
+    expect("sway: fist",.60f,1,label("fist"),[&](const HandFrame& f) {return sway(f,Gesture::Fist);});
+    expect("sway: thumbs up",.80f,1,label("like"),[&](const HandFrame& f) {return sway(f,Gesture::ThumbsUp);});
+    expect("fist taken for a thumbs up",0,.05f,label("fist"),held(Gesture::ThumbsUp));
+    for(float wait:{0.f,.35f,.6f,.9f}) for(float length:{.25f,.8f,1.2f})
+        expect("push: any start and speed",.80f,1,open,[&](const HandFrame& f) {
+            return answers(repeat(42,[&](uint64_t ms,float t) {
+                return moved(f,ms,0,1+.35f*std::clamp((t-wait)/length,0.f,1.f));
+            }),Gesture::Push);
+        });
+    expect("no push: reaching across",0,.05f,open,[&](const HandFrame& f) {
+        return answers(repeat(20,[&](uint64_t ms,float t) {
+            const float u=std::clamp((t-.1f)/.6f,0.f,1.f);
+            return moved(f,ms,2*knuckles(f)*u,1+.5f*u);
+        }),Gesture::Push);
+    });
+    auto only=[](const Clip& clip,Gesture wanted) {
+        HandGestures g;
+        bool any=false;
+        for(auto& f:clip) {
+            const auto a=g.sample(f,{},false).action;
+            if(a==wanted) any=true;
+            else if(a!=Gesture::None && a!=Gesture::Track) return false;
+        }
+        return any;
+    };
+    // Following a fingertip comes last: not on the way to, during or after a call.
+    expect("call: finger not followed",0,.05f,pointing,[&](const HandFrame& f) {
+        HandGestures g;
+        bool followed=false;
+        for(auto& s:repeat(24,[&](uint64_t ms,float t) {
+            const float u=.5f-.5f*std::cos(2*pi*std::clamp((t-.1f)/.5f,0.f,2.f));
+            return curled(f,ms,10*d*u,90*d*u,50*d*u);
+        })) followed|=g.sample(s,{},false).action==Gesture::Track;
+        return followed;
+    });
+    for(auto s:{"like","ok","fist","peace"})
+        expect("pose: finger not followed",0,.05f,label(s),held(Gesture::Track));
+    expect("point: followed while moving",.85f,1,pointing,[&](const HandFrame& f) {
+        HandGestures g;
+        int n=0,hits=0;
+        for(auto& s:repeat(30,[&](uint64_t ms,float t) {return moved(f,ms,1.5f*knuckles(f)*std::sin(pi*t));})) {
+            ++n;hits+=g.sample(s,{},false).action==Gesture::Track;
+        }
+        return hits>n*.6f;
+    });
+    // Gestures that resemble each other, or pass through each other.
+    expect("fist taken for a pinch",0,0,label("fist"),held(Gesture::Pinch));
+    expect("pinch taken for a fist",0,0,label("ok"),held(Gesture::Fist));
+    expect("arriving hand: only a high five",.80f,1,open,[&](const HandFrame& f) {
+        return only(repeat(32,[&](uint64_t ms,float t) {
+            auto ease=[](float u) {u=std::clamp(u,0.f,1.f);return u*u*(3-2*u);};
+            return moved(f,ms,knuckles(f)*(2*(1-ease(t/.5f))-.7f*(ease((t-.25f)/.25f)-ease((t-.5f)/.25f))));
+        }),Gesture::Five);
+    });
+    for(float wait:{0.f,.4f}) for(float period:{.8f,1.6f})
+        expect("wave: only a wave",.80f,1,open,[&](const HandFrame& f) {
+            return only(repeat(int((wait+3*period)/.067f),[&](uint64_t ms,float t) {
+                return moved(f,ms,.9f*knuckles(f)*std::sin(2*pi*std::max(0.f,t-wait)/period));
+            }),Gesture::Wave);
+        });
+    expect("wave, then a hand left up",.80f,1,open,[&](const HandFrame& f) {
+        return only(repeat(60,[&](uint64_t ms,float t) {
+            return moved(f,ms,.8f*knuckles(f)*std::sin(2*pi*std::min(t,2.4f)/.8f));
+        }),Gesture::Wave);
+    });
+    expect("wave: small",.80f,1,open,[&](const HandFrame& f) {
+        return answers(repeat(30,[&](uint64_t ms,float t) {
+            return moved(f,ms,.42f*knuckles(f)*std::sin(2*pi*t/.8f));
+        }),Gesture::Wave);
+    });
     check(failed.empty(),failed.c_str());
 }
 static void five(bool close,int interrupt) {
@@ -428,6 +508,7 @@ static void replay(int hz) {
     s=desk.advance(.1);
     check(s.pose.yaw>.12f,"head follow");
     check(desk.gesture({Gesture::Pet}),"pet");
+    check(!desk.gesture({Gesture::Track,{-1,0}}),"follow during an answer");
     for(int n=0;n<hz/2;n++) s=desk.advance(1./hz);
     check(s.pose.blink>.85f,"pet eyes");
     desk.gesture({Gesture::Push});
@@ -476,7 +557,12 @@ static void bothHands() {
 }
 int main(int argc,char** argv) {
     check(argc==2,"usage: gestures_test hands.txt");
-    trials();detect();bothHands();photographs(argv[1]);cheekRub();
+    trials();detect();bothHands();cheekRub();
+    for(int ms:{67,33}) {
+        sampleMs=ms;
+        std::printf("Sampled every %d ms\n",ms);
+        photographs(argv[1]);
+    }
     for(bool close:{false,true}) for(int tick:{1,192,383}) five(close,tick);
     for(int hz:{30,60,120,144,165,240}) replay(hz);
     auto purr=DeskMix::make<16000>(5,3);

@@ -135,9 +135,10 @@ public:
     }
 };
 
-// Scale around the bottom right corner, including on negative-coordinate displays.
-inline bool placeDesktop(HWND window,POINT anchor,int percent,int dpi=96) {
-    int w=Perch::width(percent,dpi),h=Perch::height(percent,dpi);
+// The window of a benchmark. It has the same number of pixels on every machine,
+// whatever the size of the cat on the desktop.
+inline bool placeDesktop(HWND window,POINT anchor,int percent) {
+    int w=4*percent,h=34*percent/10;
     return SetWindowPos(window,HWND_TOPMOST,anchor.x-w,anchor.y-h,w,h,SWP_NOACTIVATE)!=FALSE;
 }
 

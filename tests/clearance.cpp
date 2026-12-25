@@ -32,7 +32,7 @@ int main(int argc,char** argv) {
     static const Stage stage;
     const Clearance meter(stage.cat);
     auto names=library();
-    for(const char* extra:{"visit@5","chaos:1","chaos:2","chaos:3"}) names.push_back(extra);
+    for(const char* extra:{"visit@5","chaos:1","chaos:2","chaos:3","long:lickpaw","long:washface","long:groom","long:knead"}) names.push_back(extra);
     constexpr int step=6;  // a tenth of a second
     int measured=0;
     bool failed=false;
@@ -44,10 +44,14 @@ int main(int argc,char** argv) {
         Surface skin;
         Skeleton rig;
         std::vector<Clearance::Table> tables;
+        std::vector<bool> curled;
         for(size_t i=0;i<clip.size();i++) {
             auto& s=clip[i];
             stage.dress(s.cat,s.pose,s.root,s.clock,skin,rig,&loose,s.give);
-            if(i%step==0) tables.push_back(meter.measure(skin));
+            if(i%step==0) {
+                tables.push_back(meter.measure(skin));
+                curled.push_back(s.pose.coil>.8f);
+            }
         }
         measured+=int(tables.size());
         for(int a=0;a<solidCount;a++) for(int b=0;b<solidCount;b++) {
@@ -64,8 +68,11 @@ int main(int argc,char** argv) {
             }
             auto& w=worst[kind(a)][kind(b)];
             w=std::max(w,deepest);
+            // A random clip may curl up as well. Only that pose is excused.
+            bool curl=true;
+            for(size_t i=0;i<tables.size();i++) curl&=curled[i] || tables[i][a][b].depth<=seam;
             float most=through,mean=seam;
-            for(auto& h:hidden) if((!*h.clip || name==h.clip) && kind(a)==h.a && kind(b)==h.b) {most=h.deepest;mean=h.lasting;}
+            for(auto& h:hidden) if((!*h.clip || name==h.clip || (curl && h.clip==std::string("curl"))) && kind(a)==h.a && kind(b)==h.b) {most=h.deepest;mean=h.lasting;}
             if(deepest>most || lasting>mean) {
                 failed=true;
                 std::printf("%s: %s in %s, deepest %.1f, for a second %.1f\n",name.c_str(),solidNames[a],solidNames[b],deepest,lasting);

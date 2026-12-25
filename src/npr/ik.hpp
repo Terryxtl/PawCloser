@@ -220,6 +220,7 @@ private:
         float seated=1-ease(ext);
         const float down=raised+p.articulation[i^1].presentPad+2*std::max(0.f,p.nod-.04f);
         Vec slide=Vec{0,(30+8*(1-ease(down/.4f)))*(1-sunk)-26*control.groom*raised,20}*seated;
+        slide.y-=17*control.slack*seated;
         Vec origin=root-offset+slide*raised;
         sole=paw-Vec{0,12,0};
         sole.y=lift;

@@ -73,7 +73,7 @@ def public_frames(worker, image):
     frames, expected = [], []
     for frame in (image, cv2.flip(image, 1), cv2.rotate(image, cv2.ROTATE_90_CLOCKWISE)):
         blank = np.zeros_like(frame)
-        for sample in (blank, frame, frame, frame, blank):
+        for sample in (blank, *[frame] * 6, blank):
             hand = cpu.detect(sample)
             assert (hand is not None) == (sample is not blank)
             score, points = hand or (0., [0.] * 63)
@@ -105,7 +105,7 @@ def check_expected(label, case, packets, results):
         hits = [i for i, detected in enumerate(present) if detected]
         if not any(b > a + 1 for a, b in zip(hits, hits[1:])):
             raise AssertionError(f'{label}: missing hand -> absent -> hand')
-        gestures.compare_results(label, results, [track if p else idle for p in present])
+        gestures.compare_results(label, results, gestures.followed(present))
     else:
         for i, result in enumerate(results):
             allowed = (idle, track, (case, True)) if present[i] else (idle,)
@@ -134,20 +134,17 @@ def check_packets(label, packets, sizes, baseline):
 
 def check_public(label, packets, results, reference):
     error = 0
-    expected = []
     for i, (signed, ref) in enumerate(reference):
         _, side, _, *points = packets[i]
         if signed:
             assert side * signed > 0 and abs(side) >= .70, (label, i)
             delta = np.subtract(points, ref).reshape(21, 3)
             error = max(error, np.max(np.abs(delta[:, :2])))
-            expected.append(('track', True))
         else:
             assert not side, (label, i)
-            expected.append(('none', False))
     assert error < .005, (label, error)
-    assert packets[1][1] * packets[6][1] < 0, label
-    gestures.compare_results(label, results, expected)
+    assert packets[1][1] * packets[9][1] < 0, label
+    gestures.compare_results(label, results, gestures.followed([bool(r[0]) for r in reference]))
     return error
 
 
@@ -247,8 +244,8 @@ def check(worker, image, reduced=None, probe=None, cases=()):
     frames, reference = public_frames(worker, image)
     compare(workers, probe, 'public-pointing', frames, reference)
     blank = np.zeros_like(image)
-    compare(workers, probe, 'loss', [image, image, blank, blank, image, image],
-            expected_presence=[True, True, False, False, True, True])
+    compare(workers, probe, 'loss', [*[image] * 6, blank, blank, *[image] * 6],
+            expected_presence=[True] * 6 + [False] * 2 + [True] * 6)
     compare(workers, probe, 'no-hand', [blank] * 10)
     both = np.hstack((image, cv2.flip(image, 1)))
     compare(workers, probe, 'public-pair', [both, both, np.zeros_like(both)])

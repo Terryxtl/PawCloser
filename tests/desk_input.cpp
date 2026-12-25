@@ -27,8 +27,8 @@ static void contacts(const Scene& s) {
             Vec d=leg.sole-(Bench::key(landing)-Vec{0,press.drop,0});
             check(dot(d,d)<1e-6f,"missed cap");
         }
-        if(i==1 && s.grip==1) {
-            Vec d=leg.sole-s.bench.mouse;
+        if(i==Bench::mouseHand && s.grip==1) {
+            Vec d=leg.sole-MouseShape::contact(s.bench);
             check(dot(d,d)<1e-6f,"mouse slipped");
         }
     }
@@ -123,8 +123,9 @@ static void pointer() {
             auto s=cat.advance(dt);
             contacts(s);
             auto d=s.bench.mouse-Bench::mouseRest;
-            check(std::abs(d.x)<=1.46 && std::abs(d.z)<=9.01,"mouse escaped");
-            if(i>110 && i<160 && d.z>5 && d.x>1) moved=true;
+            check(d.x>=-DeskInput::slideOut-.01 && d.x<=DeskInput::slideIn+.01 && std::abs(d.z)<=9.01,"mouse escaped");
+            check(s.bench.mouseYaw*d.x>=0 && std::abs(s.bench.mouseYaw)<.3f,"mouse turned away from its slide");
+            if(i>110 && i<160 && d.z>5 && d.x>4) moved=true;
             auto sound=cat.takeSound();
             if(sound!=DeskSound::Silent) check(s.grip==1,"sound before contact");
             if(sound==DeskSound::Click) ++clicks;

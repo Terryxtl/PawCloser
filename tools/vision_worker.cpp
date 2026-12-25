@@ -229,7 +229,8 @@ int main(int argc,char** argv) try {
     char threads[2]{};
     DWORD n=GetEnvironmentVariableA("PAWCLOSER_VISION_THREADS",threads,2);
     if(n && (n!=1 || (threads[0]!='1' && threads[0]!='2'))) return 1;
-    options.SetIntraOpNumThreads(n?threads[0]-'0':1);
+    // One thread cannot track two hands within a 30 FPS frame.
+    options.SetIntraOpNumThreads(n?threads[0]-'0':2);
     options.SetGraphOptimizationLevel(ORT_ENABLE_EXTENDED);
     options.AddConfigEntry("session.intra_op.allow_spinning","0");
     options.AddConfigEntry("session.inter_op.allow_spinning","0");
@@ -251,12 +252,12 @@ int main(int argc,char** argv) try {
         return replay(model,&benchmark);
     }
     Capture capture(mode[0]-'0');
-    std::uint64_t due=0,activeUntil=0;
+    Sampling sampling;
+    std::uint64_t due=0;
     for(;;) {
         auto packet=model.detect(capture.next(due));
         packet.send();
-        if(packet.score) activeUntil=packet.stamp+900;
-        due=packet.stamp+(packet.stamp<activeUntil?55:250);
+        due=sampling.next(packet.stamp,packet.score!=0);
     }
 } catch(...) {
     std::fputs("Vision worker failed. Check the local models, runtime and device.\n",stderr);

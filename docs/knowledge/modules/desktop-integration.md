@@ -18,9 +18,13 @@ Every visible line goes through `tr(Text::id)`. The table fails to compile if a 
 
 ## Displays
 
-The process is Per-Monitor V2. `Perch` stores the window's bottom right corner as a fraction of each display, keyed by the device interface path, because `\\.\DISPLAY1` names move when a cable does. An unplugged home is kept, not rewritten: only a drag, the display menu or the tray reset may change it. `settle` must be safe to repeat, since display, DPI and work area messages arrive in bursts. Skip it during a drag and during benchmarks, which keep raw pixels.
+The process is Per-Monitor V2. `Perch` stores the right end of the desk (column 310) and the bottom of the window as a fraction of each display, keyed by the device interface path, because `\\.\DISPLAY1` names move when a cable does. An unplugged home is kept, not rewritten: only a drag, the display menu or the tray reset may change it. `settle` must be safe to repeat, since display, DPI and work area messages arrive in bursts. Skip it during a drag and during benchmarks, which keep raw pixels.
 
 While dragging, the pointer picks the DPI. Using the window rectangle makes a growing window flip between two displays.
+
+At 100% a unit of the 400 × 340 picture is .85 logical pixels (`Perch::width`). `placeDesktop` keeps 4 pixels per percent, for benchmarks only.
+
+The desk ends at column 307 and a seated cat stays left of 320, but a lying cat puts its head at 380 to 391. At the right edge `Lean` therefore slides the window in. `App::seat` is the resting place and the window rectangle may differ from it by `lean.pixels()`, so never save the rectangle without undoing that (`keepSpot`). `text_test` · "lying cat cut off".
 
 ## Window sides
 

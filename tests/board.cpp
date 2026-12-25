@@ -70,7 +70,7 @@ static void contacts(const Board& b) {
             deform(stage.cat,s.pose,skin,rig);
             for(auto& v:skin) {
                 auto q=s.root.world(v.p);
-                if(std::abs(q.x+5)>79 || std::abs(q.z-106)>26) continue;
+                if(std::abs(q.x-Board::centerX)>79 || std::abs(q.z-106)>26) continue;
                 bool own=std::abs(q.x-cap.x)<cap.w && std::abs(q.z-cap.z)<cap.d;
                 check(q.y>=Bench::keyHeight-(own?press.drop:0)-.001f,"key penetration");
             }

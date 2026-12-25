@@ -16,6 +16,9 @@ class Visit : Route {
     static float window(float t,float a,float b,float c,float d) {
         return ease((t-a)/(b-a))*ease((d-t)/(d-c));
     }
+    // Sideways per unit forward on the way up. Coming in from further out keeps
+    // the head clear of the mouse as it passes the level of the desk.
+    static constexpr float slant=.35f;
     static int air(float drop) {
         return int(std::ceil((lift+std::sqrt(lift*lift+2*gravity*(drop+height)))/gravity));
     }
@@ -32,7 +35,7 @@ class Visit : Route {
             float left=std::max(0.f,1-(t-touch)*speed/(3*glide));
             along=-glide*left*left*left;
         }
-        return {spot.origin+turn({0,0,along},spot.heading)+Vec{0,y,0},spot.heading};
+        return {spot.origin+turn({0,0,along},spot.heading)+Vec{slant*along,y,0},spot.heading};
     }
     static void stretch(Posture& p) {
         p.chest=p.head=p.reach=1;

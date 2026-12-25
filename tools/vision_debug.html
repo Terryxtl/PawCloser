@@ -18,6 +18,7 @@ main{max-width:1240px;margin:auto;padding:0 30px 28px}header,.row,.tools,.contro
 <label>输入<select id="source"><option value="live">前置摄像头</option><option value="replay" disabled>本地录像</option></select></label>
 <label>灵敏度<select id="sensitivity"><option value="0">低</option><option value="1" selected>标准</option><option value="2">高</option></select></label>
 <label>起始位置<select id="near"><option value="0">工作台</option><option value="1">已搭边</option></select></label>
+<label>模型<select id="model"><option value="pet" disabled>桌宠</option><option value="lite" disabled>Lite</option><option value="full" disabled>Full</option><option value="compare" disabled>同帧对比</option></select></label>
 <button id="start" class="end">开启预览</button></div>
 <div class="note" id="error" role="alert" hidden></div>
 <section class="panel" style="margin-bottom:16px">
@@ -29,6 +30,10 @@ main{max-width:1240px;margin:auto;padding:0 30px 28px}header,.row,.tools,.contro
 <strong class="good" id="cue">开启预览后，先将手移出画面</strong></div>
 <div class="detail"><p id="summary" style="white-space:pre-line;max-height:9em;overflow:auto"></p>
 <small>每次 4 秒，只做一组指定动作。负样本期间正常打字、喝水、摸脸。新预览首帧会清空上轮统计。</small></div>
+</section>
+<section class="panel" id="versus" style="margin-bottom:16px" hidden>
+<div class="title"><h2>模型对比</h2></div>
+<div class="detail"><table class="num" style="width:100%;text-align:left"><thead><tr class="muted"><th>模型</th><th>推理中位数</th><th>检出率</th><th>抖动</th><th>识别到的动作</th></tr></thead><tbody id="versusRows"></tbody></table></div>
 </section>
 <div class="grid"><section class="panel">
 <div class="title"><h2>手部预览</h2><span class="status" id="status">已停止</span><span class="end metric" id="rate">— FPS</span></div>
@@ -57,6 +62,35 @@ const names=['','勾手召唤','指尖追踪','击掌','抚摸','推回','挥手
 names.forEach((name,id)=>{if(id)$('target').add(new Option(name,id))});
 const lines=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[17,0]];
 let controller, last, frozen, prevAction=0, ticks=[], holdMs=520;
+const modelNames={pet:'桌宠',lite:'Lite',full:'Full'}, modelColors={pet:'#70ffcf',lite:'#ffae4f',full:'#7fb4ff'};
+let versus;
+const middle=a=>a.length?[...a].sort((x,y)=>x-y)[a.length>>1]:NaN;
+function compare(d){
+ if(!d.models?.length)return;
+ if(!last)versus={seen:0,rows:new Map(d.models.map(m=>[m.model,{time:[],shake:[],hits:0,counts:{},was:0,trail:[]}]))};
+ const any=d.models.some(m=>m.points.length);
+ versus.seen+=any;
+ for(const m of d.models){
+  const r=versus.rows.get(m.model);
+  if(any){r.time.push(m.inference);if(r.time.length>300)r.time.shift()}
+  r.hits+=!!m.points.length;
+  // Change of speed from frame to frame, in palm widths: motion cancels, noise stays.
+  r.trail=m.points.length&&m.width?[...r.trail,m].slice(-3):[];
+  if(r.trail.length===3){
+   const [a,b,c]=r.trail.map(x=>x.points);
+   let sum=0;
+   for(const i of [0,5,8,12,16,20])sum+=Math.hypot(a[3*i]-2*b[3*i]+c[3*i],a[3*i+1]-2*b[3*i+1]+c[3*i+1]);
+   r.shake.push(sum/6/m.width);if(r.shake.length>300)r.shake.shift();
+  }
+  if(m.action&&(m.action!==2||r.was!==2))r.counts[m.action]=(r.counts[m.action]||0)+1;
+  r.was=m.action;
+ }
+}
+function showVersus(){
+ $('versus').hidden=!versus;
+ if(!versus)return;
+ $('versusRows').innerHTML=[...versus.rows].map(([id,r])=>`<tr><td style="color:${modelColors[id]}">${modelNames[id]}</td><td>${r.time.length?middle(r.time).toFixed(1)+' ms'+(id==='pet'?'（含传输）':''):'—'}</td><td>${versus.seen?(100*r.hits/versus.seen).toFixed(1)+'%':'—'}</td><td>${r.shake.length?(100*middle(r.shake)).toFixed(1)+'%':'—'}</td><td>${Object.entries(r.counts).map(([k,n])=>names[k]+' '+n).join(' · ')||'—'}</td></tr>`).join('');
+}
 const hands={left:'左手',right:'右手'};
 let session, trial;
 function showTrials(){
@@ -89,9 +123,10 @@ function showTrials(){
   if(!id)continue;
   const hits=results.filter(r=>r.calls);
   const rate=results.length?' ('+(100*hits.length/results.length).toFixed(1)+'%)':'';
+  const each=Object.keys(results[0]?.models||{}).map(m=>modelNames[m]+' '+results.filter(r=>r.models[m]).length+'/'+results.length).join(' · ');
   lines.push('P4 '+names[id]+'　命中 '+hits.length+'/'+results.length+rate+
    '　接收 '+hits.filter(r=>r.accepted).length+'　中断 '+session.aborted[id]+
-   '　'+results.map(r=>r.calls?'✓':'×').join(''));
+   '　'+results.map(r=>r.calls?'✓':'×').join('')+(each?'　对比 '+each:''));
  }
  const neg=session.negative;
  if(neg)lines.push('负样本 '+neg.status+'　有效 '+Math.floor(neg.elapsed/1000)+'/1800 秒　误召回 '+neg.calls+'　接收 '+neg.accepted+
@@ -101,6 +136,7 @@ function showTrials(){
 $('saveSummary').onclick=()=>{
  if(!session||trial)return;
  const text=['PawCloser · 手势实验 · '+new Date().toISOString(),$('summary').textContent,
+  ...(versus?[...versus.rows].map(([id,r])=>modelNames[id]+' 推理 '+middle(r.time).toFixed(1)+' ms　检出 '+(100*r.hits/versus.seen).toFixed(1)+'%　抖动 '+(100*middle(r.shake)).toFixed(1)+'%　'+Object.entries(r.counts).map(([k,n])=>names[k]+' '+n).join(' ')):[]),
   ...Object.entries(session.interruptions).map(([reason,n])=>reason+' × '+n)];
  const url=URL.createObjectURL(new Blob(['\uFEFF'+text.join('\r\n')],{type:'text/plain;charset=utf-8'}));
  const a=document.createElement('a');
@@ -117,7 +153,7 @@ function finishTrial(reason){
   session.interruptions[reason]=(session.interruptions[reason]||0)+1;
   $('cue').textContent=reason+'，本次中断';
  }else if(t.kind==='manual'){
-  session.manual[t.target].push({calls:t.calls,accepted:t.accepted});
+  session.manual[t.target].push({calls:t.calls,accepted:t.accepted,...(t.models&&{models:t.models})});
   $('cue').textContent=names[t.target]+(t.calls?'命中':'未命中')+'，请收手';
  }else if(t.kind==='negative'){
   $('cue').textContent='已满 30 分钟';
@@ -180,6 +216,7 @@ function observe(d){
    if(t.target!==2||!t.calls)t.calls++;
    if(d.accepted)t.accepted++;
   }
+  for(const m of d.models||[]){t.models??={};t.models[m.model]||=m.action===t.target}
   t.seen||=!!d.points.length;
   t.valid||=!!d.width&&Math.abs(d.score)>=.7;
   t.facing||=!!d.facing;
@@ -198,14 +235,13 @@ function draw(){
   ctx.fillStyle='#78fad518';ctx.fillRect(.19*w,0,.62*w,.52*h);
   ctx.strokeStyle='#8ff3d4';ctx.setLineDash([7,6]);ctx.lineWidth=2;ctx.strokeRect(.19*w,0,.62*w,.52*h);ctx.setLineDash([]);
  }
- if(!d.points.length) return;
- for(const points of [d.points,d.second]){
+ for(const [points,color] of (d.models?.length?d.models:[d]).flatMap(m=>[m.points,m.second].map(p=>[p,modelColors[m.model]]))){
   if(!points?.length)continue;
   const xy=i=>[(mirror?1-points[3*i]:points[3*i])*w,points[3*i+1]*h];
   if($('bones').checked){
    ctx.lineJoin='round';ctx.lineCap='round';
    for(const path of lines){ctx.beginPath();for(const i of path)ctx.lineTo(...xy(i));
-    ctx.lineWidth=6;ctx.strokeStyle='#071820b0';ctx.stroke();ctx.lineWidth=3;ctx.strokeStyle='#70ffcf';ctx.stroke()}
+    ctx.lineWidth=6;ctx.strokeStyle='#071820b0';ctx.stroke();ctx.lineWidth=3;ctx.strokeStyle=color;ctx.stroke()}
    for(let i=0;i<21;i++){ctx.beginPath();ctx.arc(...xy(i),i===8?7:4.5,0,Math.PI*2);ctx.fillStyle=i===8?'#ffae4f':'#fff';ctx.fill();ctx.strokeStyle='#142933';ctx.lineWidth=2;ctx.stroke()}
   }
   if($('numbers').checked){ctx.font='bold 14px Consolas';ctx.lineWidth=3;ctx.strokeStyle='#111';ctx.fillStyle='#fff';
@@ -223,10 +259,10 @@ function describe(d){
  if(!d.width)return ['关键点无效','手掌过小、过近或关节重叠，请调整距离。'];
  if(d.action && d.action!==2)return [names[d.action],d.accepted?'模拟工作台已接收本次动作。':'已识别，'+rejection(d)+'。'];
  if(d.points.some((p,i)=>i%3!==2&&(p<0||p>1)))return ['手部超出画面','请稍微后移，让指尖和手腕都进入取景框。'];
- if(d.cooldown)return ['动作冷却中',`剩余 ${d.cooldown} ms。指尖仍可追踪。`];
+ if(d.cooldown)return ['动作冷却中',`剩余 ${d.cooldown} ms。`];
  if(!d.near&&d.ny>=.48&&d.others===3&&d.index&&!d.facing)return ['掌心向下','抚摸需要先召唤，或切换到已搭边。'];
  if(d.bent)return ['食指弯曲','再次伸直食指，完成一次勾手。'];
- if(d.index&&!d.others)return ['指尖追踪',d.facing?'保持掌心朝前，连续勾动食指两次即可召唤。':'可追踪指尖。召唤时请让掌心朝向镜头，食指向上。'];
+ if(d.index&&!d.others)return [d.action===2?'指尖追踪':'食指伸直',d.facing?'保持掌心朝前，连续勾动食指两次即可召唤。':'可追踪指尖。召唤时请让掌心朝向镜头，食指向上。'];
  if(d.index&&d.others===3){
   if(d.ny>=.48&&(!d.facing||d.near))return ['掌心向下',!d.zone?'掌心不在抚摸区，请打开区域提示并把手抬高。':'在抚摸区内左右移动一个来回，保持手掌展开。'];
   if(d.facing)return ['张开手掌',d.held>=holdMs?'再次击掌前先收手。':'手掌保持稳定，横移或前后晃动会重置击掌计时。'];
@@ -281,10 +317,10 @@ async function run(){
  const source=$('source').value,live=source==='live';
  const current=controller=new AbortController();ticks=[];prevAction=0;$('clear').click();
  for(const el of document.querySelectorAll('select'))el.disabled=true;
- $('error').hidden=true;$('start').textContent=live?'停止预览':'停止回放';$('start').classList.add('running');status('正在加载');$('prompt').textContent='正在启动本地模型…';
+ $('error').hidden=true;$('start').textContent=live?'停止预览':'停止回放';$('start').classList.add('running');versus=null;showVersus();status('正在加载');$('prompt').textContent='正在启动本地模型…';
  try{
   const res=await fetch('/stream',{method:'POST',headers:{'X-PawCloser':'preview'},signal:current.signal,
-   body:JSON.stringify({source,sensitivity:+$('sensitivity').value,near:$('near').value==='1'})});
+   body:JSON.stringify({source,sensitivity:+$('sensitivity').value,near:$('near').value==='1',model:$('model').value})});
   if(!res.ok)throw Error(res.status===409?'已有预览正在运行，请先关闭另一个页面的预览。':'本地调试服务不可用。');
   const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
   while(current===controller){
@@ -293,7 +329,7 @@ async function run(){
    for(const row of rows){
     const d=JSON.parse(row);if(d.error)throw Error(d.error);
     const im=new Image();im.src='data:image/jpeg;base64,'+d.image;await im.decode();if(current!==controller)return;
-    observe(d);last={d,im};showTrials();$('empty').hidden=true;$('freeze').disabled=false;record(d);
+    compare(d);observe(d);last={d,im};if(!frozen)showVersus();showTrials();$('empty').hidden=true;$('freeze').disabled=false;record(d);
     status(frozen?'定格 · 后台识别中':live?'摄像头开启':'录像回放',true);
     if(!frozen){draw();metrics(d)}
    }

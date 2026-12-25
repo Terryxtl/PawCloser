@@ -51,7 +51,7 @@ static void props(const Body& s) {
         check(std::isfinite(dot(q,q)) && q.y>=-.001f,"below floor");
         if(std::abs(q.x-Bench::mouseRest.x)<15 && std::abs(q.z-Bench::mouseRest.z)<23)
             check(q.y>=18.999f,"mouse penetration");
-        if(std::abs(q.x+5)<79 && std::abs(q.z-106)<26) check(q.y>=Bench::keyHeight-.001f,"key penetration");
+        if(std::abs(q.x-paw::Board::centerX)<79 && std::abs(q.z-106)<26) check(q.y>=Bench::keyHeight-.001f,"key penetration");
     }
 }
 static void contacts(const Posture& p,const Placement& root,const Posture& q,const Placement& last,float speed=1.8f) {
@@ -220,7 +220,7 @@ static void journeys(const Stage& stage) {
                 Vec q=s.root.world(v.p);
                 check(std::isfinite(dot(q,q)) && (!floor || q.y>=-.001f),"journey floor");
                 if(q.y<-.001f) continue;
-                if(std::abs(q.x+5)<79 && std::abs(q.z-106)<26) check(q.y>=Bench::keyHeight-.001f,"journey keys");
+                if(std::abs(q.x-paw::Board::centerX)<79 && std::abs(q.z-106)<26) check(q.y>=Bench::keyHeight-.001f,"journey keys");
                 check(std::abs(dot(v.n,v.n)-1)<.001f,"normal");
             }
         }

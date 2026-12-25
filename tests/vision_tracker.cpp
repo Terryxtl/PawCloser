@@ -27,8 +27,33 @@ static void schedule() {
     check(!search.due(t+251) && !search.due(t+399) && search.due(t+400));
 }
 
+// Frames of a camera, stamped by a clock that moves in 15.625 ms steps.
+static int sampled(double fps, bool hand) {
+    paw::vision::Sampling sampling;
+    std::uint64_t due = 0;
+    int runs = 0;
+    for (int i=0; i<int(10*fps); ++i) {
+        auto stamp = std::uint64_t(10000+std::floor(i*1000/fps/15.625)*15.625);
+        if (stamp < due) continue;
+        due = sampling.next(stamp, hand);
+        ++runs;
+    }
+    return runs;
+}
+
+static void sampling() {
+    check(sampled(30,true) == 300); // every frame
+    check(sampled(60,true) >= 290 && sampled(60,true) <= 330);
+    check(sampled(15,true) == 150);
+    check(sampled(30,false) >= 35 && sampled(30,false) <= 41);
+    paw::vision::Sampling lost;
+    check(lost.next(1000,true) == 1020 && lost.next(1899,false) == 1919);
+    check(lost.next(1900,false) == 2150);
+}
+
 int main() {
     schedule();
+    sampling();
     paw::vision::Tracker tracker;
     std::vector<unsigned char> frame(192*160*3);
     for (int y=0; y<160; ++y) {

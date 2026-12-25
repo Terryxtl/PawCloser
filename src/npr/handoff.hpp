@@ -81,6 +81,8 @@ public:
         b.gazeX=a.gazeX*mine;b.gazeY=a.gazeY*mine;
         b.yaw=a.yaw*mine;b.nod=a.nod*mine;
         b.attention=a.attention*mine;
+        for(auto k:{&EyeShape::wide,&EyeShape::smile,&EyeShape::wink,&EyeShape::cross,&EyeShape::spark})
+            b.eyes.*k=a.eyes.*k*mine;
         b.pupil+=(a.pupil-b.pupil)*mine;
         for(int i=0;i<2;i++) b.ears[i]=a.ears[i]*mine;
         // Resident.
@@ -137,7 +139,8 @@ public:
             float sway=std::sin(tick*.0126f-.42f*i);
             a.tail[i].unfold=a.chest;a.tail[i].lift=a.hip;
             b.tail[i]={b.chest,b.hip,a.tail[i].sweep*mine+.12f*sway*b.chest*(1-mine),
-                       a.tail[i].curl*mine+.10f*std::sin(tick*.0125f-.4f*i)*(1-mine)};
+                       a.tail[i].curl*mine+.10f*std::sin(tick*.0125f-.4f*i)*(1-mine),
+                       a.tail[i].down*mine,a.tail[i].up*mine,a.tail[i].wrap*mine};
         }
         scene.guest={incoming,b,other.root};
         scene.wide=window(tick,60,420,Reached-120,Seated);

@@ -228,10 +228,11 @@ class HandModel:
         return infer(self.cpu, frame, stamp, self.pair)
 
 
+# Same schedule as src/vision_tracker.hpp: Sampling.
 def next_sample(stamp, found, active_until):
     if found:
         active_until = stamp + 900
-    return active_until, stamp + (55 if stamp < active_until else 250)
+    return active_until, stamp + (20 if stamp < active_until else 250)
 
 
 def open_camera(device):

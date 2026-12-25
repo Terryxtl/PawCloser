@@ -346,6 +346,27 @@ int main(int argc,char** argv) {
         }
         return row.write(aa)?0:1;
     }
+    // The expressions the eyes are made of: plain, wide, lowered, smiling with
+    // open and shut eyes, asleep, winking, cross-eyed and sparkling.
+    if(argc>1 && std::string(argv[1])=="--eyes") {
+        constexpr int aa=2;
+        struct Look {float blink,pupil;EyeShape eyes;};
+        constexpr Look looks[]={{0,.7f,{}},{0,.95f,{1,0,0,0,0}},{0,.45f,{-.5f,0,0,0,0}},{0,.7f,{0,.6f,0,0,0}},
+                                {1,.7f,{0,1,0,0,0}},{1,.7f,{}},{0,.8f,{.3f,.4f,1,0,.6f}},{0,.8f,{.3f,0,0,1,0}},
+                                {0,1,{.6f,0,0,0,1}},{.3f,.7f,{0,.6f,0,0,.3f}}};
+        constexpr int columns=int(std::size(looks));
+        int width=argc>2?std::atoi(argv[2]):400,cat=argc>3?std::atoi(argv[3]):0;
+        if(width<100 || width>800 || width%20 || cat<0 || cat>=breedCount) return 2;
+        std::printf("P6\n%d %d\n255\n",width*columns,width*34/40);
+        Frame row(width*columns*aa,width*34/40*aa);
+        row.background(0);
+        for(int i=0;i<columns;i++) {
+            Posture pose;
+            pose.blink=looks[i].blink;pose.pupil=looks[i].pupil;pose.eyes=looks[i].eyes;
+            row.render(mesh,View(0),i*width*aa,width*aa,pose,cat);
+        }
+        return row.write(aa)?0:1;
+    }
     bool interrupts=argc>1 && std::string(argv[1])=="--interrupts";
     bool actions=interrupts || (argc>1 && std::string(argv[1])=="--actions");
     Animator animator;

@@ -15,8 +15,6 @@ inline constexpr const char* leafNames[]={
     "sit","lie","loaf","siderest","curl","roll","wake","stretch","look","sniff","trackmouse","explore","crawl",
     "tailplay","tailpounce","knead","keyplay","mouseplay","pounce","tilt","tailup","shy","tailflick","earsback","puff",
     "approach","rub","slowblink","waitpet","return","type","slack","daydream","observe","resume"};
-inline constexpr float leafSeconds[]={0,3.1f,.36f,.7f,3,3.4f,3.4f,3.8f,1,2.3f,2.1f,2.2f,5.2f,4.6f,4.3f,3.2f,1.95f,5,
-    3,2.3f,2.2f,6.2f,5.4f,3,1.7f,4.2f,1.8f,2.2f,1.9f,2.2f,2.4f,2.6f,1.4f,1.9f,1.5f,12,3.5f,2.4f,3.6f,12,2.1f,3.2f,4.4f,3,1.9f};
 // The desk applies this to every pose. Set PAW_RAW to look at the authored ones.
 inline void separate(Scene& s) {
     static const bool raw=std::getenv("PAW_RAW")!=nullptr;
@@ -39,7 +37,7 @@ inline std::vector<std::string> split(const std::string& s,char c=',') {
 inline std::vector<std::string> library() {
     std::vector<std::string> names;
     for(int i=1;i<int(paw::Behavior::Count);i++) if(paw::Behavior(i)!=paw::Behavior::Approach && paw::Behavior(i)!=paw::Behavior::Return) names.push_back(leafNames[i]);
-    for(const char* extra:{"call","home","actions","handoff","five","wave","pinch","fist","leap","rimfive","rimpet","rimleap","visit","typing"})
+    for(const char* extra:{"call","home","actions","handoff","five","wave","pinch","fist","leap","like","peace","heart","rimfive","rimpet","rimleap","visit","typing","idle"})
         names.push_back(extra);
     return names;
 }
@@ -51,7 +49,7 @@ inline Clip record(const std::string& name) {
         return clip;
     }
     for(int i=1;i<int(paw::Behavior::Count);i++) if(name==leafNames[i]) {
-        int n=int(leafSeconds[i]*60+.5f);
+        int n=int(paw::behaviorMs[i]*.06f+.5f);
         bool rim=paw::Behavior(i)==paw::Behavior::Rub || paw::Behavior(i)==paw::Behavior::WaitPet;
         for(int k=0;k<=n;k++) {
             Scene s;
@@ -61,6 +59,27 @@ inline Clip record(const std::string& name) {
             separate(s);
             s.clock=clip.size()/60.;
             clip.push_back(s);
+        }
+        return clip;
+    }
+    // long:<leaf> goes on for twelve laps, where the strokes start to differ.
+    if(name.rfind("long:",0)==0) {
+        for(int i=1;i<int(paw::Behavior::Count);i++) if(name.substr(5)==leafNames[i]) {
+            const auto stay=paw::dwell(paw::Behavior(i));
+            const int n=int(paw::behaviorMs[i]*.06f+.5f),stop=int(stay.at*n),unit=std::max(1,int(stay.period*n+.5f)),laps=stay.loops()?12*unit:0;
+            for(int k=0;k<=n+laps;k++) {
+                const int run=std::clamp(k-stop,0,laps);
+                paw::Style style;
+                style.lap=run<laps?stay.period*(run%unit)/unit:0;
+                style.laps=run/unit;style.whim=5.3f;
+                Scene s;
+                if(paw::Behavior(i)==paw::Behavior::WaitPet) Visit::rim(s);
+                else Route::sample(s,0);
+                behaviorPose(s,paw::Behavior(i),float(k-run)/n,style);
+                separate(s);
+                s.clock=clip.size()/60.;
+                clip.push_back(s);
+            }
         }
         return clip;
     }
@@ -125,7 +144,7 @@ inline Clip record(const std::string& name) {
     }
     static const std::map<std::string,std::pair<paw::Gesture,bool>> gestures={
         {"five",{paw::Gesture::Five,false}},{"wave",{paw::Gesture::Wave,false}},{"pinch",{paw::Gesture::Pinch,false}},
-        {"fist",{paw::Gesture::Fist,false}},{"leap",{paw::Gesture::Pounce,false}},
+        {"fist",{paw::Gesture::Fist,false}},{"like",{paw::Gesture::ThumbsUp,false}},{"peace",{paw::Gesture::Peace,false}},{"heart",{paw::Gesture::Heart,false}},{"leap",{paw::Gesture::Pounce,false}},
         {"rimfive",{paw::Gesture::Five,true}},{"rimpet",{paw::Gesture::Pet,true}},{"rimleap",{paw::Gesture::Pounce,true}}};
     Workbench cat;
     cat.setLive(name!="typing");
@@ -149,6 +168,12 @@ inline Clip record(const std::string& name) {
     if(name=="call") {skip(60);cat.beckon({});run(384);return clip;}
     if(name=="home") {cat.beckon({});skip(384);cat.retreat();run(456);return clip;}
     if(name=="typing") {run(180);return clip;}
+    if(name.rfind("tail:",0)==0) { // tail:0 loose, 1 down, 2 up, 3 wrapped
+        cat.setLive(true);skip(60);
+        cat.holdTail(TailLife::Carriage(std::clamp(std::atoi(name.c_str()+5),0,3)));
+        run(480);return clip;
+    }
+    if(name=="idle") {skip(60);run(2400);return clip;}
     std::fprintf(stderr,"unknown clip %s\n",name.c_str());
     std::exit(2);
 }

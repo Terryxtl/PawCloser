@@ -32,7 +32,7 @@ public:
         bool step=false;           // the L-shaped Enter of ISO and JIS
     };
     static constexpr int rowCount=6;
-    static constexpr float centerX=-5,farRow=127,nearRow=85,span=73.5f;
+    static constexpr float centerX=5,farRow=127,nearRow=85,span=73.5f;
     const Standard standard;
     const BoardSize size;
     float pitch=0,depth=0;         // one key unit across and along the desk

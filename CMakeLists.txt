@@ -149,7 +149,7 @@ endforeach()
 foreach(style 0 1 2)
   add_test(NAME behavior_pose_${style} COMMAND behavior_pose_test ${style})
 endforeach()
-foreach(part 0 1 2 3)
+foreach(part 0 1 2 3 4)
   add_test(NAME interaction_${part} COMMAND interaction_test ${part})
 endforeach()
 # Four-beat walk, and limbs that meet: steering clear, soft contact and what is

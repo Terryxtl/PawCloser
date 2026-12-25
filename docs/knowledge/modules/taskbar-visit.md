@@ -10,6 +10,10 @@ Beckon runs Rise, two strides Out, Leap, Climb and Rim. Retreat runs Drop, Bound
 
 The cat may only change between the desk room and the bar while `Visit::unseen` holds. `hidden`, `gone` and `settle` leave at least 40 such ticks for the pictures to swap.
 
+The owner's rule (2026-12-25): the cat stays while someone plays and leaves five seconds after they stop. `Workbench::company` holds the five seconds. They start at the end of Climb and again after every gesture, hand movement or `play()`, and do not run down during a response or a leaf. The 8 seconds plus `wait` in `beckon` only cover the way there. The host calls `play()` when the pointer moves inside `Sill::beside`; a resting pointer or one on the taskbar does not count.
+
+A visit the cat starts itself runs through its leaves. The first interaction at the rim hands it over through `adopt`, and the same rule applies. Mouse input does not end such a visit, because nobody could reach the cat otherwise. A key does. A click on the cat still sends it home. Evidence: `tests/interaction.cpp` · company, `tests/visit.cpp` · geometry; uncommitted.
+
 Both paws must pass over the edge, not through it. The body rises to its first stop before the first paw, with the neck tucked. If the body stays lower, LegIK runs out of reach and drags the paws through the bar.
 
 Paws keep their authored target in the air: `Separation::resolve` gets them as working while `aloft()`. Otherwise the gaze moves the head, the head pushes a paw, and a change of mind alters a jump that should be atomic (`redirects` · "interrupted paw").
@@ -25,7 +29,7 @@ The wrist of a hooked paw folds within one mesh ring. `deform` lights that ring 
 - The owner rejected any platform in front of the cat (2026-12-25), so do not draw a stand-in for the taskbar in the product. Streaming uses the same two layers as normal use. An OBS window capture therefore shows only the desk during a visit, which the owner accepted.
 - A green screen fills the desk window only. `Renderer::backdrop` leaves the visit picture transparent, or it would cover the desktop with green (`npr` · "green screen over the desktop").
 - `Sill::room` keeps the cat inside a 400 × 340 picture by sliding the picture around it. After any change to the route, the gait or the tail, measure the free play on both sides for trips to the left and the right. The seated tail always lies on the left, so the two directions need different numbers. `visit` fails with "cropped by its picture".
-- A mirrored trip to the right reuses the left route, so check paw prints against the mouse and its mirror image.
+- The left route passes the mouse, and a mirrored trip to the right reuses it. Check paw prints against the mouse and its mirror image.
 
 `src/npr/flesh.hpp` uses `near` and `far` as names, which `windows.h` defines as macros. Include the 3D headers first, as `src/visit_win.hpp` and `tests/desktop_win.cpp` do.
 

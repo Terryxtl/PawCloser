@@ -16,9 +16,9 @@ $env:PAWCLOSER_VISION_THREADS = "1"
 & "$bin/camera_win_test.exe" --model
 ```
 
-最后一行只检查桌宠管道和空帧。实机试用时从同一终端运行 `& "$bin/PawCloser.exe"`，按[授权入口](VISION.md#开启和停止)手动开启。可设线程数为 2，缺省为 1。用 `Remove-Item Env:PAWCLOSER_VISION_THREADS` 恢复默认。`vision` 目录里有 `vision_worker.exe` 就默认使用原生进程，`PAWCLOSER_VISION=native` 强制使用，其他值改用 Python 视觉包。原生进程异常时本次采集停止，不自动启用其他后端。未配置 `PAW_ORT_ROOT` 的常规构建不依赖 ORT。
+最后一行只检查桌宠管道和空帧。实机试用时从同一终端运行 `& "$bin/PawCloser.exe"`，按[授权入口](VISION.md#开启和停止)手动开启。线程数可设 1 或 2，缺省为 2，单线程跟踪两只手达不到 30 FPS。用 `Remove-Item Env:PAWCLOSER_VISION_THREADS` 恢复默认。`vision` 目录里有 `vision_worker.exe` 就默认使用原生进程，`PAWCLOSER_VISION=native` 强制使用，其他值改用 Python 视觉包。原生进程异常时本次采集停止，不自动启用其他后端。未配置 `PAW_ORT_ROOT` 的常规构建不依赖 ORT。
 
-原生进程先校验模型，再打开指定的视频设备，优先请求 640×480、30 FPS。采集线程只保留最新帧，有手及丢手后 900 ms 内的最小采样间隔为 55 ms，空闲为 250 ms。识别到手后复用裁剪区，失去跟踪或画面尺寸变化后重新定位。真实设备协商、撤权、拔插、五项手势和网络行为仍需实测。
+原生进程先校验模型，再打开指定的视频设备，优先请求 640×480、30 FPS。采集线程只保留最新帧，有手及丢手后 900 ms 内的最小采样间隔为 20 ms，即 30 FPS 相机逐帧识别，空闲为 250 ms。识别到手后复用裁剪区，失去跟踪或画面尺寸变化后重新定位。真实设备协商、撤权、拔插、五项手势和网络行为仍需实测。
 
 ## 离线回放
 

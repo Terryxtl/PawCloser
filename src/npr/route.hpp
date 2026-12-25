@@ -18,7 +18,10 @@ struct Placement {
 // All distances are in rig units, before framing or rotating the camera.
 struct Bench {
     static constexpr float keyHeight=14,stroke=2.4f;
-    static constexpr Vec mouseRest{102.5f,19,89}; // clear the full pad on the outermost keys
+    // On the right of the cat, which is the left of the picture. Clear the full
+    // pad on the outermost keys.
+    static constexpr int mouseHand=0;
+    static constexpr Vec mouseRest{-102.5f,19,89};
     // Upper edge of the taskbar, one leap below the desk and in front of it.
     static constexpr Vec rim{0,-260,295};
     const Board* board=&Board::compact();
@@ -28,6 +31,7 @@ struct Bench {
     }
     static Vec ledge(int i) {return {i?66.f:-66.f,rim.y,rim.z};}
     Vec mouse=mouseRest;
+    float mouseYaw=0;
     struct Press {
         Key key{-1,-1};
         float drop=0;
@@ -464,12 +468,16 @@ public:
         carryWeight(p,.5f+(t-leaveTicks/240.f)*240/marchTicks,.85f*ease((t-.65f*leaving.riseTo)/.6f));
     }
     // At the desk the walk home runs on into a turn.
-    static void sample(Scene& scene,float progress,bool returning=false) {
+    static void sample(Scene& scene,float progress,bool returning=false,bool sitting=false) {
         auto& p=scene.pose;
         float rise=ease(progress);
         scene.depart=rise;
         p.chest=p.head=p.reach=rise;
-        p.shoulder=p.hip=.82f*rise;
+        // The rump leads either way: first up when it rises, first down when it
+        // sits. Level all through, the cat goes up and down like a lift.
+        const float on=std::clamp(progress,0.f,1.f),lag=(sitting?-1:1)*on*(1-on);
+        p.hip=.82f*ease(on+.40f*lag);
+        p.shoulder=.82f*ease(on-.30f*lag);
         float s=std::clamp(progress-1,0.f,float(count));
         scene.root=track(s,returning);
         // The head turns into a bend first and the chest follows it.

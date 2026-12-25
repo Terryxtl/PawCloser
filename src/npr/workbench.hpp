@@ -4,6 +4,7 @@
 #include "behavior_pose.hpp"
 #include "visit.hpp"
 #include "idle.hpp"
+#include "tail.hpp"
 #include "pupil.hpp"
 #include "handoff.hpp"
 #include "breeds.hpp"
@@ -17,10 +18,12 @@ class Workbench {
     bool configured=false,withdrawing=false,visiting=false,drag=false;
     Attention signals;
     Idle idle;
+    TailLife tail;
     Pupil pupil;
     // The eyes jump, the head follows them and the chest turns last.
-    Spring look,lookY,eyeX,eyeY,torso,tail[6],sniff;
+    Spring look,lookY,eyeX,eyeY,torso,sniff;
     Spring rock,busy;
+    Spring dragX,dragY; // The body trails the mouse.
     bool working=false;
     Point finger{},cursor{};
     Spring pointerX,pointerY;
@@ -121,6 +124,10 @@ class Workbench {
             float snap=ease((t-.31f)/.10f)*ease((.49f-t)/.08f);
             bool wave=response==Gesture::Wave,probe=response==Gesture::Pinch;
             if(wave || probe) hit=snap=0;
+            // Eager on the way up, pleased at the touch and wary of a finger.
+            p.eyes.wide+=.7f*brace;p.eyes.spark+=.5f*brace;
+            p.eyes.smile+=.75f*(wave?open:probe?0.f:hit);
+            p.eyes.cross+=.9f*(probe?open:0.f);
             float forward=ease((t-.148f)/.12f)*ease((.90f-t)/.16f);
             // The seated paw travels farther. Clear the chest before passing the shoulder.
             float rise=move==Move::Rim?lift:lift*(.25f+.75f*lift);
@@ -165,6 +172,7 @@ class Workbench {
         } else if(response==Gesture::Pet) {
             float rub=sign*press*(1-1.6f*ease((t-.29f)/.45f));
             p.blink=std::max(p.blink,ease(t/.19f)*ease((1-t)/.37f));
+            p.eyes.smile+=press;
             p.nod-=.16f*press;
             p.lean+=10*press;
             p.tilt-=.32f*rub;
@@ -179,17 +187,24 @@ class Workbench {
             case Gesture::ThumbsUp:
                 // Smile with the eyes, chin up, and let the tail stand and quiver.
                 p.blink=std::max(p.blink,ease((t-.06f)/.22f)*ease((.94f-t)/.26f));
+                p.eyes.smile+=amount;
                 p.nod-=.16f*amount;p.tilt+=sign*.10f*amount;p.squash-=.035f*amount;
                 raiseTail(p,amount);
                 for(int i=2;i<6;i++) p.tail[i].sweep+=.09f*std::sin(2*pi*(9*t-.03f*i))*amount*amount;
                 break;
-            case Gesture::Peace:
+            case Gesture::Peace: {
                 p.tilt+=sign*.34f*amount;p.bend+=sign*.08f*amount;
                 p.ears[pawSide]+=.55f*amount;
                 p.gazeY-=.30f*amount;
+                // A wink with the eye on the side of the hand.
+                const float wink=ease((t-.34f)/.09f)*ease((.70f-t)/.10f);
+                p.eyes.wide+=.6f*amount;p.eyes.smile+=.25f*amount+.60f*wink;p.eyes.spark+=.6f*amount;
+                p.eyes.wink+=sign*wink;
                 break;
+            }
             case Gesture::Heart:
                 p.blink=std::max(p.blink,ease((t-.04f)/.24f)*ease((.96f-t)/.24f));
+                p.eyes.smile+=amount;
                 // Keep the face above the taskbar.
                 p.nod+=(.24f-.17f*scene.close)*amount;p.bend-=sign*.07f*amount;
                 p.tilt-=sign*.15f*amount;
@@ -205,6 +220,7 @@ class Workbench {
                 // Shuffle the haunches before the leap.
                 if(response==Gesture::Pounce)
                     p.hipShift+=(scene.close?3:5)*std::sin(2*pi*7*t)*ease((t-.10f)/.10f)*ease((.46f-t)/.10f);
+                p.eyes.wide+=-.35f*crouch+spring;p.eyes.smile+=.35f*crouch;p.eyes.spark+=.6f*spring;
                 p.nod+=.18f*crouch-.13f*spring;
                 for(auto& ear:p.ears) ear-=1.10f*crouch;
                 for(int i=0;i<2;i++) {
@@ -255,6 +271,16 @@ class Workbench {
         default: return 0;
         }
     }
+    // Seconds at the taskbar without anyone playing. Counted from the arrival
+    // and again from the end of everything done together.
+    static constexpr double company=5;
+    // Someone answers a cat that came by itself. From now on it stays for them.
+    void adopt(bool camera) {
+        if(!visiting) return;
+        interrupt();
+        visiting=false;summoned=camera;
+        if(move==Move::Rim) signals.within(company);
+    }
     void travel(bool called) {
         if(elapsedTicks==duration()) {
             // Re-read the latest intent only after the final contact.
@@ -262,7 +288,10 @@ class Workbench {
             case Move::Desk: if(called) {move=Move::Rise;right=toRight;} break;
             case Move::Sit: case Move::Settle: move=called?Move::Rise:Move::Desk; break;
             case Move::Leap: case Move::Drop: move=called?Move::Climb:Move::Bound; break;
-            case Move::Climb: move=called?Move::Rim:Move::Drop; break;
+            case Move::Climb:
+                move=called?Move::Rim:Move::Drop;
+                if(called && !visiting) {signals.within(company);signals.stay(company);}
+                break;
             case Move::Rim: if(!called) move=Move::Drop; break;
             case Move::Out: ++node; [[fallthrough]];
             case Move::Rise: case Move::TurnOut:
@@ -299,7 +328,7 @@ class Workbench {
             scene.pose.lean+=7*gather;
             break;
         }
-        case Move::Sit: Route::sample(scene,1-t); break;
+        case Move::Sit: Route::sample(scene,1-t,false,true); break;
         case Move::Settle: Route::settle(scene,t*Route::settleTicks/240); break;
         case Move::Out: Route::sample(scene,1+node+t); break;
         case Move::Leap: Visit::leap(scene,clock,drop); break;
@@ -347,7 +376,7 @@ class Workbench {
         }
         if(now==Behavior::Approach && !visiting) {
             visiting=true;
-            signals.beckon({},20);
+            signals.beckon({},45); // outlasts the longest wait for a pet
         }
         if(visiting && (now==Behavior::Return || now==Behavior::None)) {
             visiting=false;
@@ -377,6 +406,9 @@ class Workbench {
         // A call made during sleep gets its full travel time after waking.
         if(called && !visiting && move==Move::Desk && (anchored || responseTick))
             signals.beckon(finger,8.);
+        // The wait begins when the answer to the last gesture is over.
+        if(called && !visiting && move==Move::Rim && (anchored || response!=Gesture::None || pendingTicks))
+            signals.stay(company+(response==Gesture::Pet?breed().linger:0));
         // Finish a key release even on a mid-stroke call.
         bool start=!occupied && !cleared() && !drag && !engaged() && response==Gesture::None && move==Move::Desk && !live && demo==Demo::Keys && !called && mousePhase==0 && !input.striking();
         if(start || activeKey[0]>=0 || activeKey[1]>=0) {
@@ -405,9 +437,12 @@ class Workbench {
             if(reaching) {
                 auto m=input.movement();
                 mouseOffset=liveGrip?Vec{float(m.x),0,float(m.y)}:
-                    Vec{1.5f*std::sin(float(time)*4),0,9*std::cos(float(time)*3)};
+                    Vec{6*std::sin(float(time)*4)-2,0,9*std::cos(float(time)*3)};
             }
         }
+        Vec pull=mouseOffset*mouseGrip();
+        dragX.follow(pull.x,11,dt);
+        dragY.follow(pull.z,11,dt);
         // Bridge short gaps in a burst. Lift faster than the first strike
         // and settle on the same floor anchors used to stand up.
         if(striking) {
@@ -431,17 +466,41 @@ class Workbench {
         if(move==Move::Climb && elapsedTicks==Visit::climbTicks) sniff.v=9;
         sniff.follow(0,5,dt);
         attend(striking,occupied || engaged());
-        double sweep=idle.drift()-.16*std::sin(2*pi*phase());
+        double sweep=0;
         if(move==Move::TurnHome || move==Move::TurnOut)
             sweep-=(right?-1.1:1.1)*Route::whirl(node,phase(),move==Move::TurnHome);
         if(move==Move::Settle) sweep-=(right?-1.1:1.1)*Route::settleWhirl(float(elapsedTicks)/duration()*Route::settleTicks/240);
         if(response==Gesture::Pet) sweep+=.32*std::sin(pi*responseTick/petTicks);
-        for(auto& joint:tail) sweep=joint.follow(sweep,21,dt);
+        TailLife::Input in;
+        in.drive=float(sweep);
+        in.stride=phase();
+        in.walking=move==Move::Out || move==Move::Home || move==Move::TurnOut || move==Move::TurnHome;
+        in.swing=idle.swing();
+        in.flick=idle.flick();
+        in.alert=float(signals.focus());
+        in.shift=idle.shifting();
+        in.busy=working;
+        in.asleep=sleeping();
+        in.homeward=move==Move::Home || move==Move::TurnHome;
+        in.acting=!keepsTail(behavior()) || responseTick || greetTick || shiftTick || (move!=Move::Desk && !in.walking);
+        tail.tick(in);
+    }
+    // Small moves of the head leave the tail where it lies.
+    static bool keepsTail(Behavior b) {
+        switch(b) {
+        case Behavior::None: case Behavior::Breath: case Behavior::Blink: case Behavior::EarFlick: case Behavior::Yawn:
+        case Behavior::Look: case Behavior::Tilt: case Behavior::SlowBlink: case Behavior::Observe:
+        case Behavior::Daydream: return true;
+        default: return false;
+        }
+    }
+    bool sleeping() const {
+        auto action=brain.current();
+        return action>=Behavior::Loaf && action<=Behavior::Roll;
     }
     // Follow the working paw or let the attention wander.
     void attend(bool striking,bool occupied) {
-        auto action=brain.current();
-        idle.tick(action>=Behavior::Loaf && action<=Behavior::Roll);
+        idle.tick(sleeping());
         bool hands=striking || keyboardLift || mousePhase>0;
         if(working && !hands) idle.greet();
         working=hands;
@@ -453,16 +512,23 @@ class Workbench {
                 auto hit=stroke(i);
                 if(!hit.active) continue;
                 side+=(i?1:-1)*hit.aim;
-                if(hit.aim>.25f && !hit.drop) to.x=.62*std::clamp((hit.point.x+5)/76,-1.f,1.f);
+                if(hit.aim>.25f && !hit.drop) to.x=.62*std::clamp((hit.point.x-Board::centerX)/76,-1.f,1.f);
             }
-            if(mousePhase>0) to={.74,.80};
-        } else if(occupied || move!=Move::Desk) to={0,move==Move::Desk?0:.1};
+            if(mousePhase>0) to={-.74+.014*mouseOffset.x*mouseGrip(),.80+.008*mouseOffset.z*mouseGrip()};
+        } else if(occupied || move!=Move::Desk) {
+            // Someone who only watches lets the eyes roam. During any other
+            // action they still stray a little, as a fixed stare looks lifeless.
+            const auto act=brain.current();
+            const double roam=act==Behavior::Observe?.75:act==Behavior::Daydream?.4:act==Behavior::TrackMouse?0:.16;
+            to={roam*idle.gaze().x,(move==Move::Desk?0:.1)+roam*idle.gaze().y};
+        }
         // From the taskbar the whole desktop is worth a look.
         if(move==Move::Rim && !occupied) to={1.15*idle.gaze().x,-.25+.5*idle.gaze().y};
         busy.follow(hands?1:0,5,dt);
         rock.follow(side,17,dt);
-        eyeX.follow(to.x,24,dt);
-        eyeY.follow(to.y,24,dt);
+        // Eyes jump. Anything slower reads as a doll's.
+        eyeX.follow(to.x,38,dt);
+        eyeY.follow(to.y,38,dt);
         double focus=signals.focus();
         auto cue=signals.gaze();
         look.follow(lerp(eyeX.x,cue.x,focus),8.5,dt);
@@ -524,6 +590,7 @@ class Workbench {
         r.drop=Bench::stroke*float(ramp(t,0,.028)*(1-ramp(t,.062,.10)));
         return r;
     }
+    float mouseGrip() const {return ease((mousePhase-.81f)/.19f);}
     void work(Scene& scene) const {
         auto& p=scene.pose;
         float lift=float(keyboardLift)/lowerTicks;
@@ -558,7 +625,7 @@ class Workbench {
             paw.y=y;
             // Let the free paw dangle from the wrist while it waits. The toes
             // need room above the caps before they can point down.
-            float dangle=ease((paw.y-31)/13)*(1-hit.land)*(i && mousePhase>0?0.f:1.f);
+            float dangle=ease((paw.y-31)/13)*(1-hit.land)*(i==Bench::mouseHand && mousePhase>0?0.f:1.f);
             p.articulation[i].pitch+=.40f*dangle;
             for(auto& toe:p.articulation[i].toe) toe.curl+=.26f*dangle;
         }
@@ -567,18 +634,26 @@ class Workbench {
             p.ears[1]+=.75f*float(input.perk());
         }
         if(mousePhase==0) return;
-        float grip=ease((mousePhase-.81f)/.19f);
+        float grip=mouseGrip();
         float follow=ease(mousePhase/.81f);
         scene.grip=grip;
         auto& mouse=scene.bench.mouse;
         mouse=mouse+mouseOffset*grip;
-        if(live) p.nod+=.065f*float(input.push())*grip;
-        p.paw[1]=blend(p.paw[1],mouse+Vec{0,12,0},follow);
-        p.paw[1].y+=20*4*follow*(1-follow);
-        p.articulation[1].support=mouse.y*follow;
-        p.balance+=12*follow;
-        p.twist+=.10f*follow;p.lean+=4*follow;
-        p.tilt+=.05f*follow;
+        scene.bench.mouseYaw=MouseShape::swing*mouseOffset.x*grip;
+        const float press=live?float(input.push())*grip:0;
+        p.nod+=.045f*press;
+        constexpr int hand=Bench::mouseHand;
+        p.paw[hand]=blend(p.paw[hand],MouseShape::contact(scene.bench)+Vec{0,12,0},follow);
+        p.paw[hand].y+=20*4*follow*(1-follow);
+        MouseShape::hold(p.articulation[hand],scene.bench,follow,press);
+        // Carry the weight over to the working arm so that its elbow can bend.
+        const float x=float(dragX.x),z=float(dragY.x);
+        p.balance+=-20*follow+.55f*x;
+        p.hipShift+=-10*follow+.35f*x;
+        p.bend+=-.16f*follow+.004f*x;
+        p.twist+=-.22f*follow+.008f*x+.007f*z;
+        p.lean+=10*follow+.45f*z;
+        p.tilt+=-.05f*follow+.006f*x;
     }
 public:
     Workbench()=default;
@@ -592,6 +667,8 @@ public:
         cartoon=value;
         brain.tempo(value.tempo);
     }
+    TailLife::Carriage tailCarriage() const {return tail.carried();}
+    void holdTail(TailLife::Carriage c) {tail.hold(c);}
     bool rehearse(Behavior b) {return configured && brain.rehearse(b);}
     Behavior behavior() const {return withdrawing?Behavior::None:brain.current();}
     float progress() const {return brain.phase();}
@@ -607,7 +684,7 @@ public:
         finger=cursor={};
         signals={};
         look=lookY=eyeX=eyeY=torso=rock=busy=sniff=pointerX=pointerY={};working=false;pupil={};
-        for(auto& joint:tail) joint={};
+        tail=TailLife{};
         auto board=input.board;
         input={};input.board=board;carry=0;
         dj.reset();music=false;swapTick=0;
@@ -638,7 +715,7 @@ public:
         wait+=std::max(0,Visit::leapTicks(below)-Visit::leapTicks(Visit::usual));
         // A call on the way down or up to the desk finishes that jump first.
         if(move==Move::Drop || move==Move::Bound || move==Move::Settle) wait+=duration()-elapsedTicks;
-        signals.beckon(point,8.+wait*dt);
+        signals.beckon(point,move==Move::Rim?company:8.+wait*dt);
     }
     bool approaching() const {return signals.approaching();}
     // Where the taskbar is: rig units down from the floor of the desk, and
@@ -703,6 +780,13 @@ public:
                still(look) && still(lookY) && pupil.still() && std::abs(rock.x)<.01;
     }
     bool atRim() const {return move==Move::Rim && approaching();}
+    // The pointer moves about next to the peeking cat.
+    void play() {
+        if(!atRim()) return;
+        adopt(false);
+        summoned=false;
+        signals.stay(company);
+    }
     void retreat() {interrupt();cancelWaiting();visiting=summoned=false;signals.retreat();}
     void clearVision(bool revoke=true) {
         followTicks=0;finger={};signals.track(false);signals.aim(cursor);
@@ -718,10 +802,12 @@ public:
             if(!approaching()) return false;
             followTicks=0;retreat();return true;
         }
+        // Following a fingertip never disturbs an answer.
+        if(action==Gesture::Track && (response!=Gesture::None || pendingTicks)) return false;
         if(action!=Gesture::Beckon && action!=Gesture::Track) {
             if(!atRim() && action==Gesture::Pet) return false;
             interrupt();
-            if(visiting) {visiting=false;summoned=true;}
+            adopt(true);
             // Keep one confirmed request through a walk or another response.
             // Recheck its destination on arrival and discard stale requests.
             if(responseTick || (!atRim() && (move!=Move::Desk || approaching()))) {
@@ -736,7 +822,11 @@ public:
             if(atRim()) sniff.v=13;
             beckon(finger);
             summoned=true;
-        } else if(atRim() && summoned) signals.beckon(finger,4.+(action==Gesture::Pet?breed().linger:0));
+        } else if(atRim()) {
+            adopt(true);
+            signals.aim(finger);
+            signals.stay(company);
+        }
         return true;
     }
     // Swap the desk over and stop listening to the keyboard and mouse.
@@ -776,7 +866,7 @@ private:
         if(withdrawing) {brain.withdraw();withdrawing=false;}
         brain.activity(mouse);
         if(!visiting) return true;
-        // A live event ends an autonomous visit. Never replay a stale key
+        // A key ends an autonomous visit. Never replay a stale key
         // after a multi-second return journey.
         retreat();
         return false;
@@ -788,7 +878,9 @@ public:
         input.tap(behavior()==Behavior::None?cue:KeyCue{});
     }
     void mouse(MouseChange m) {
-        if(!listening()) return;
+        // The desk is empty during a visit. Reaching for the cat must not send
+        // it home, so only a key does.
+        if(!listening() || visiting) return;
         if((m.dx || m.dy || m.down || m.wheel) && !activity(true)) return;
         input.mouse(m);
     }
@@ -820,8 +912,20 @@ public:
         float eyesX=float(lerp(eyeX.x,gaze.x,focus)),eyesY=float(lerp(eyeY.x,gaze.y,focus));
         p.gazeX=std::clamp(eyesX*(1-path)+1.6f*p.yaw,-1.f,1.f);
         p.gazeY=eyesY*(1-walking*.68f)+.32f*walking;
+        p.gazeX=std::clamp(p.gazeX+float(idle.fidget().x),-1.f,1.f);p.gazeY+=float(idle.fidget().y);
+        // Moods show while nothing else does. A call lights the eyes up, close
+        // work narrows them and a tired cat lets the lids hang.
+        const float own=(1-focus)*(1-float(busy.x))*(behavior()==Behavior::None && !responseTick?1.f:.3f);
+        const auto mood=idle.mood();
+        p.eyes.wide=own*(mood.wide-.45f*ease((brain.state().sleepiness-.55f)/.45f))+.6f*p.attention-.10f*float(busy.x);
+        p.eyes.smile=own*mood.smile+.14f*float(busy.x);
+        p.eyes.spark=own*mood.spark+.75f*focus;
         p.yaw+=.38f*float(look.x)*(1-path);
         p.nod+=.145f*float(lookY.x)*(1-walking*.68f)+.05f*walking;
+        // Nobody holds a head perfectly still. Asleep it rests on something.
+        const float loose=sleeping()?.25f:1-.5f*walking,now=float(std::fmod(time,4096));
+        auto drift=[&](uint32_t channel) {return loose*(.7f*murmur(.45f*now,channel)+.3f*murmur(1.3f*now,channel+8));};
+        p.yaw+=.020f*drift(0);p.nod+=.015f*drift(1);p.tilt+=.018f*drift(2);
         // Lean on one haunch, then the other. The spine bends with the
         // weight and the head stays level.
         float still=(1-.65f*float(busy.x))*(1-scene.depart)+.45f*scene.close;
@@ -834,9 +938,7 @@ public:
         p.shoulder+=.012f*float(busy.x)*(1-scene.depart);
         // Finish withdrawing from the keys during the start of a rise.
         if(move==Move::Desk || keyboardLift) work(scene);
-        for(int i=0;i<6;i++)
-            p.tail[i]={p.chest,p.hip,float(tail[i].x)+.30f*idle.flick()*std::max(0,i-2),
-                       .5f*float(tail[i].x)+.10f*std::abs(idle.flick())*std::max(0,i-1)};
+        for(int i=0;i<6;i++) p.tail[i]=tail.joint(i,p.chest,p.hip);
         scene.cat=cat;
         scene.deck.swap=float(swapTick)/swapTicks;
         dj.show(scene.deck);
@@ -849,6 +951,12 @@ public:
         dj.dance(p);
         if(greetTick) greetingPose(scene,breed().greeting,float(greetTick)/greetLength());
         if(behavior()!=Behavior::None) behaviorPose(scene,behavior(),brain.phase(),brain.style(),cartoon);
+        for(int i=0;i<4;i++) {
+            const float jerk=idle.twitch(i);
+            p.articulation[i].pitch+=.22f*jerk;
+            for(auto& toe:p.articulation[i].toe) toe.curl+=.42f*jerk;
+            p.ears[i%2]+=.35f*jerk;
+        }
         interact(scene);
         // Forepaws on the keys, the mouse, the taskbar or a jump keep their aim.
         const bool aimed=aloft() || (scene.depart<1 && behavior()==Behavior::None);

@@ -23,11 +23,10 @@ static void props(const Scene& s,const Surface& surface) {
         auto q=s.root.world(surface[v].p);
         check(std::isfinite(dot(q,q)) && (!floor || q.y>=-.001f),"nonfinite or below floor");
         if(q.y<-.001f) continue; // a jump passes the desk from below
-        if(std::abs(q.x-s.bench.mouse.x)<15 && std::abs(q.z-s.bench.mouse.z)<23)
-            check(q.y>=18.999f,"mouse penetration");
-        if(std::abs(q.x+5)>82 || std::abs(q.z-106)>29) continue;
+        check(MouseShape::over(s.bench,q)>=-.001f,"mouse penetration");
+        if(std::abs(q.x-paw::Board::centerX)>82 || std::abs(q.z-106)>29) continue;
         check(q.y>=7,"case penetration");
-        if(std::abs(q.x+5)>79 || std::abs(q.z-106)>26) continue;
+        if(std::abs(q.x-paw::Board::centerX)>79 || std::abs(q.z-106)>26) continue;
         float height=Bench::keyHeight;
         for(auto press:s.bench.press) if(press.drop>0) {
             Vec d=q-Bench::key(press.key);
@@ -112,10 +111,43 @@ static void restingPaws(const Stage& stage) {
     cat.mouse({0,0,1});
     auto mouse=advance(120);
     check(mouse.grip==1,"mouse reach from floor failed");
-    planted(mouse,0);
+    planted(mouse,1-Bench::mouseHand);
     cat.mouse({0,0,0,1});
     auto idle=advance(420);
     for(int i=0;i<2;i++) planted(idle,i);
+}
+
+// Drag to every corner of the pad with a button going up and down.
+static void drags(const Stage& stage) {
+    Workbench cat;
+    cat.setLive(true);
+    for(int i=0;i<60;i++) cat.advance(1./60);
+    Surface surface;
+    Skeleton rig;
+    float left=0,right=0,bent=1000;
+    int grips=0;
+    for(int i=0;i<600;i++) {
+        const int leg=i/50%4;
+        cat.mouse({leg==0 || leg==3?-14:14,leg<2?-9:9,i%30==10?1u:0u,i%30==20?1u:0u});
+        auto s=cat.advance(1./60);
+        for(int k=0;k<4;k++) check(!LegIK(s.pose,k).limited,"drag hit an IK limit");
+        deform(stage.cat,s.pose,surface,rig);
+        props(s,surface);
+        if(s.grip<1) continue;
+        ++grips;
+        LegIK arm(s.pose,Bench::mouseHand);
+        same(arm.sole,MouseShape::contact(s.bench),"drag slip");
+        bent=std::min(bent,135-distance(arm.wrist,arm.root));
+        left=std::min(left,s.bench.mouse.x-Bench::mouseRest.x);
+        right=std::max(right,s.bench.mouse.x-Bench::mouseRest.x);
+        // The case of the keyboard starts at 82 from its centre.
+        for(int k=0;k<48;k++) {
+            Vec rim=s.bench.mouse+turn(MouseShape::outline(k*2*pi/48),s.bench.mouseYaw);
+            check(rim.x<paw::Board::centerX-82,"mouse in the keyboard");
+        }
+    }
+    check(grips>500 && left<-8 && right>4,"drag went nowhere");
+    check(bent>4,"working arm locked straight");
 }
 
 static void replay(const Stage& stage) {
@@ -158,8 +190,8 @@ static void replay(const Stage& stage) {
                 }
                 ++keys;
             }
-            if(s.grip==1 && i==1) {
-                same(sole,s.bench.mouse,"mouse slip");
+            if(s.grip==1 && i==Bench::mouseHand) {
+                same(sole,MouseShape::contact(s.bench),"mouse slip");
                 if(!grips++) firstMouse=sole;
                 travel=std::max(travel,distance(firstMouse,sole));
             }
@@ -182,7 +214,7 @@ static void replay(const Stage& stage) {
                 right=std::max(right,point.x);
             }
             // The skin over a loaded shoulder swells by up to five units.
-            check(right-left>110 && right-left<120,"walking chest width");
+            check(right-left>122 && right-left<136,"walking chest width");
         }
         props(s,surface);
         // The side view follows the walk but not the jump out of it.
@@ -295,7 +327,7 @@ static void path(const Stage& stage,bool returning,int node=-1) {
                 Vec q=scene.root.world(v.p);
                 if(std::abs(-q.x-Bench::mouseRest.x)<15 && std::abs(q.z-Bench::mouseRest.z)<23)
                     check(q.y>=18.999f,"mirrored route crosses mouse");
-                if(std::abs(-q.x+5)<79 && std::abs(q.z-106)<26) check(q.y>=Bench::keyHeight-.001f,"mirrored route crosses keys");
+                if(std::abs(-q.x-paw::Board::centerX)<79 && std::abs(q.z-106)<26) check(q.y>=Bench::keyHeight-.001f,"mirrored route crosses keys");
             }
         }
         last=scene;
@@ -579,7 +611,7 @@ static void interrupts(int hz) {
     // Automatic timeout must use the same turn as an explicit retreat.
     cat.beckon({0,0});
     bool facedAway=false;
-    for(int i=0;i<18*hz;i++) {
+    for(int i=0;i<36*hz;i++) {
         s=cat.advance(1./hz);
         if(s.depart==1 && !cat.aloft() && std::cos(s.root.heading)<-.8f) facedAway=true;
     }
@@ -601,6 +633,7 @@ int main() {
     finishStride();
     highFive(stage);
     restingPaws(stage);
+    drags(stage);
     replay(stage);
     for(int hz:{30,60,120,144,165,240}) interrupts(hz);
 }

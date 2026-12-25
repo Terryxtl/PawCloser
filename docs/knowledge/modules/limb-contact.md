@@ -26,7 +26,7 @@ Verified the same way, 60/60 CTest. Evidence: `src/npr/model.hpp` · pad, limbAn
 
 - A paw wall that widens down to the ground, with painted toe lines and a thick ankle, reads as a hoof. The `pad` table is widest at height 9.8, rounds in below and leaves a slim wrist. `limbAngle` gives each toe three segments below ring 6, so the grooves in `Limb::point` have vertices of their own at no extra triangles.
 - Keep the front of the pad within 19 units of its centre. At 20 the seated paw enters the near keys (`workbench`, `handoff_journeys`). The table therefore grows backwards: depth 20 with its centre at -1.
-- Half width 20 is the limit set by the mouse. On the outermost key the pad reaches x=87.4, and the mirrored route passes at 117.7, so `Bench::mouseRest` must keep its 15-unit half width between them (102.5). A wider pad needs another route first.
+- Half width 20 is the limit set by the mouse. On the outermost key the pad reaches x=-87.4, and the route to the left passes at -117.7, so `Bench::mouseRest` must keep its 15-unit half width between them (-102.5). A wider pad needs another route first.
 - Slimming the wrist or hind instep further exposes a joint (`ik`) or folds the instep in a crouch (`posture`). The blend from pad to ankle in `PosedLimb` starts at `wrist-2` for that reason.
 - Toe lines must be judged at 400 px, the 100% desktop size. Lines that look right in a close-up vanish there. They fade out on the sole so that they do not cross the pads.
 

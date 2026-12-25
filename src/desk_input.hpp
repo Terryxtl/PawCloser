@@ -27,8 +27,10 @@ class DeskInput {
 public:
     const Board* board=&Board::compact();
     // In private mode the real key cannot influence the landing.
-    static constexpr Key pads[2]={{3,7},{2,3}};
+    static constexpr Key pads[2]={{3,8},{2,4}};
     static constexpr int length=64;
+    // How far the mouse slides away from the keyboard and towards it.
+    static constexpr double slideOut=9,slideIn=5;
     int age[2]={length,length};
     bool striking() const {return age[0]<length || age[1]<length;}
     bool busy() const {return pending || striking() || wantsMouse();}
@@ -115,7 +117,8 @@ public:
             debounce=16;
         }
         pressure.follow(held?.6:0,36,dt);
-        target.x=std::clamp(target.x+dx*.035,-1.45,1.45);
+        // The keyboard is close on one side. The other side is open desk.
+        target.x=std::clamp(target.x+dx*.11,-slideOut,slideIn);
         target.y=std::clamp(target.y+dy*.18,-7.,7.);
         if(!wantsMouse()) target={};
         horizontal.follow(target.x,38,dt);
@@ -126,7 +129,7 @@ public:
     }
     double offset(int i) const {return -.17+.38*age[i]/length;}
     Point movement() const {
-        return {horizontal.x,std::clamp(depth.x+2.*push(),-9.,9.)};
+        return {std::clamp(horizontal.x,-slideOut,slideIn),std::clamp(depth.x,-9.,9.)};
     }
     double push() const {return std::clamp(pressure.x,0.,1.);}
     double perk() const {return ear.x;}

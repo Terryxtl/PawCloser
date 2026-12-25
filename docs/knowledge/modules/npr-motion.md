@@ -46,6 +46,23 @@ Transition ends after the weight shift and destination contacts. Crawl entry is 
 
 `coat.hlsl` compiles as HLSL and as C++. Avoid `saturate` and scalar `lerp`. A new uniform needs `Uniforms`, its size assertion, `turntable.hlsl` and the `tools/turntable.cpp` call.
 
+## Rising and sitting
+
+Verified on Windows x64 LLVM-MinGW Release, `b5dc347` plus uncommitted changes, 59/59 CTest. In `src/npr/route.hpp` · Route::sample the hips lead the shoulders both when the cat rises and when it sits (`sitting`). Moving both together looks like a lift.
+
+## Tail life
+
+- Status: verified on Windows x64 LLVM-MinGW Release, `b5dc347` plus uncommitted changes, 58/58 CTest and offline renders. Art review pending.
+- Evidence: `src/npr/tail.hpp` · TailLife, `src/npr/idle.hpp` · swing, flick, `src/npr/behavior_pose.hpp` · tail, `tests/idle.cpp` · tail, carriages
+
+The seated tail stands on its end, so `TailJoint::sweep` (a turn about the vertical) is mostly depth and barely shows from the front. Swing it with `curl` when seated and with `sweep` when unfolded. `TailLife::joint` blends the two by `unfold`.
+
+`Idle` keeps the clocks of the swish and the twitch. Removing their draws shifts its random stream and with it the weight and gaze. That alone pushed `chaos:3` over a limit in `clearance` (hind leg in head while curled, 10.1 deep before the tail work, limit 10 over a second). `TailLife` has its own `Chance` for the moods.
+
+**Carriages.** `TailJoint::down`, `up` and `wrap` blend link directions in `TailBend` (`laid`, `raised`, `around`, and `hung` for a standing cat). A tail on the floor swings by `sweep`, and `curl` only lifts its tip. Leaves that move the tail themselves were authored for the loose one, so `Workbench::keepsTail` lists the leaves that may keep a carriage. Leaving `wrap` goes through `down` first: straight up, the tip flips around the haunch (24 units in one frame). A standing cat lowers the tail by 65% only. More leaves the picture in the turn home (`visit`, `baseline`) and pushes the ragdoll's thick tail through the floor (`handoff` journeys).
+
+`inspect sheet tail:<0-3> 8 0,45,top 200` shows one carriage. `inspect video idle 0 400` renders 40 seconds of an undisturbed seat.
+
 ## Verification
 
 Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after building. In `tests/posture.cpp`, scheduling and interrupt passed for all 12 directions, first and steady strides, braking, and multi-rate replay. In `tests/skinning.cpp`, binding, contacts and response passed, including a stationary wakeup and return to sleep. In `tests/ik.cpp`, fixed lengths and bend directions passed at 240 Hz, along with 320 limit cases and isolated mesh responses for all 16 toes. `LimbVolumes::verify` also checks 16 internal points in 3,200 deformed samples (demo, transitions at 60 Hz and extreme poses). Ray-cast against each leg separately. A whole-body test misses joints hidden in the torso, and fixed lengths alone do not constrain the skin. See [the interruption reel](../../NPR.md#interrupts) to reproduce the manual input trace.
@@ -69,6 +86,21 @@ Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after 
 
 To look for clipping, use `inspect clear` and the clearance test described in [limb contact](limb-contact.md#judging-a-change). They judge the drawn skin, after the solver and the soft tissue.
 
+## Mouse
+
+- Status: verified on Windows x64 LLVM-MinGW Release, `b5dc347` plus uncommitted changes, 58/58 CTest and offline renders. Art review pending.
+- Evidence: `src/npr/mouse.hpp` · MouseShape, `src/npr/stage.hpp` · Stage::pointer, `src/npr/route.hpp` · Bench::mouseRest, mouseHand, `src/board.hpp` · Board::centerX, `src/npr/visit.hpp` · slant, `tests/workbench.cpp` · replay
+
+The mouse is on the right of the cat, which is the left of the picture (negative X). Paw 0 is therefore the cat's right forepaw and holds it. The keyboard sits 5 units the other way: moving the mouse to the other side means mirroring `Board::centerX` as well, or the mouse ends up between the outer key and the walk. Anonymous strikes (`Phrase::keys`, `DeskInput::pads`, KeyPlay) name keys by column, so a shift of the keyboard by one pitch needs their columns shifted too, or paws hit an IK limit.
+
+The paw meets the shell at `MouseShape::contact`, 5 units ahead of the crown, pitched down over the buttons by `MouseShape::hold`. The sole anchor is therefore not `Bench::mouse`. Judge penetration with `MouseShape::over`, which follows the curved shell and `Bench::mouseYaw`; a flat box at height 19 rejects the lowered toes. Seams and the wheel slot are strips laid over `MouseShape::on`.
+
+While held, the mouse slides 9 units away from the keyboard but only 5 towards it (`DeskInput::slideOut`, `slideIn`), since the case starts 82 units from `Board::centerX`. `MouseShape::swing` turns it about the wrist to make sideways motion readable.
+
+A seated foreleg always ends up at its length limit, because `LegIK::fore` slides the shoulder up. Leaning the body alone never bends the elbow: `PawControl::slack` lowers that slide. At 32 units the arm looks bow-legged, 17 is in use. A large `balance` pushes the hips the other way and takes the far hind leg to its limit, so `hipShift` compensates. `tests/workbench.cpp` · drags covers the corners with clicks.
+
+The default jump back up lands on the side of the mouse. `Visit::slant` brings the cat in from further out, or its head rises through the mouse (`workbench` · "mouse penetration"). Below 0.3 it touches.
+
 ## Workbench contacts
 
 - Status: outbound and return strides, turns and silhouette verified locally on Linux GCC 14.2, working tree based on `3bde3d5` (uncommitted at verification). Windows WARP and desktop presentation need separate checks.
@@ -91,7 +123,7 @@ Route::footprint and Step::support set the world position and yaw of each landin
 
 `PawControl::tuck` blends each limb into its narrow stance during the first swing. A shared body clock would resize one pad while it still bears weight. `tests/workbench.cpp` · path checks all 16 toe anchors, left/right clearance, mean track width and elbow/stifle spread. Width is measured across a paw pair in the current body frame throughout travel. Every landing has its own width and depth.
 
-`src/npr/rig.hpp` · Trunk takes the mean of the four tuck weights for the workbench and the drive weight for crawling. That weight only damps the ribs' breathing. The trunk no longer narrows in a gait: next to the seated pear a slimmer walk read as a smaller cat (55% of the seated trunk volume, now 79%). `extendedControls` in `src/npr/model.hpp` sets the width of every four-legged and prone pose, and Trunk deepens the middle sections by up to 15% with the lift of the hips and shoulders. Foot targets stay independent. `tests/posture.cpp` · bulk compares the trunk volumes; keep the waist below 90% of the chest when widening. `tests/workbench.cpp` · replay measures the lateral span of the deformed chest in body space before camera rotation. `tests/posture.cpp` · silhouette checks the crawl separately from prone and standing poses.
+`src/npr/rig.hpp` · Trunk takes the mean of the four tuck weights for the workbench and the drive weight for crawling. That weight only damps the ribs' breathing. The trunk no longer narrows in a gait: next to the seated pear a slimmer walk read as a smaller cat (55% of the seated trunk volume, then 79%, which the owner still found thin on 2026-12-25, now about the same as seated). `extendedControls` in `src/npr/model.hpp` sets the width of every four-legged and prone pose, and Trunk widens the middle sections by up to 13% and deepens them by 32% with the lift of the hips and shoulders. Contacts (`sparse`) use the firm trunk with 15% depth only: with the full belly `Separation` lifted passing paws late (`workbench` · "paw should fold before mid-swing"). The extra depth hangs below, because the head hides the body from the front and long bare legs make it look thin. `PosedLimb` narrows only the paws in a tuck, by 10%, and leaves the legs at full width. Foot targets stay independent. `tests/posture.cpp` · bulk compares the trunk volumes; keep the waist below 90% of the chest when widening. `tests/workbench.cpp` · replay measures the lateral span of the deformed chest in body space before camera rotation. `tests/posture.cpp` · silhouette checks the crawl separately from prone and standing poses.
 
 **Turning into the seat** (Windows x64, `0d3174a` plus uncommitted changes, `workbench` · seating, `separation`, `transitions`, `clearance`, `handoff`). `Route::settle` moves the rump along the floor and turns the body over it. The forepaws land first, the hind paws step straight to the seated anchors, and the rump sinks while the hips still turn. Public dog motion capture (AI4Animation) shows 7 to 25 degrees left when the rump is halfway down. No measurement of cats was found. The prints, hop times and `Seating` windows depend on one another, so retune them together with a random search against the IK limits. Include the idle weight shifts, which grow with `1 - depart`, and the movement after `Separation::resolve`. Without the first a breed with another pace hit an IK limit, without the second a stifle jumped 7 units in one tick. `Handoff` shares the move.
 

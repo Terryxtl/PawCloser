@@ -6,6 +6,7 @@
 
 namespace paw::npr {
 using float3=Vec;
+struct float4 {float x,y,z,w;};
 using std::abs;
 using std::max;
 using std::min;
@@ -36,6 +37,7 @@ class Frame {
     }
     void triangle(const Vertex* v,const uint32_t* i,const Point* points,const Posture& pose,const Fur& fur,
                   const Shadows* shadows=nullptr,bool hold=false,float ox=0,float oy=0,float unit_=1) {
+        const float4 lids{pose.eyes.wide,pose.eyes.smile,pose.eyes.wink,pose.eyes.cross};
         auto a=points[i[0]],b=points[i[1]],c=points[i[2]];
         Vec ab=b.p-a.p,ac=c.p-a.p;
         float det=ab.x*ac.y-ab.y*ac.x;
@@ -68,7 +70,7 @@ class Frame {
             }
             colour[at]=coat(A.p*l+B.p*u+C.p*t,unit(a.n*l+b.n*u+c.n*t),
                             A.u*l+B.u*u+C.u*t,A.v*l+B.v*u+C.v*t,int(A.paint),
-                            a.height*l+b.height*u+c.height*t,pose.blink,pose.attention,pose.pupil,pose.gazeX,pose.gazeY,pose.jaw,a.seam*l+b.seam*u+c.seam*t,fur)*(1-dark);
+                            a.height*l+b.height*u+c.height*t,pose.blink,pose.attention,pose.pupil,pose.gazeX,pose.gazeY,lids,pose.eyes.spark,pose.jaw,a.seam*l+b.seam*u+c.seam*t,fur)*(1-dark);
         }
     }
 public:

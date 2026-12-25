@@ -74,11 +74,16 @@ struct Trunk {
             float shoulder=ease((station-6)/11.f);
             center.y+=(68-56*shoulder)*ext*(1-ext);
             // Off the floor the flanks and belly round out, so the cat keeps
-            // the bulk it shows when seated. Only a little of it goes upwards.
+            // the bulk it shows when seated. Nearly all of it hangs below, where
+            // it also hides the upper legs.
             const float lift=pose.hip+(pose.shoulder-pose.hip)*shoulder;
             const float full=ext*ease(lift/.8f)*Spine::middle(station);
-            center.y-=.08f*depth*full;
-            depth*=1+.15f*full;
+            // That part is soft. The contacts only see the firm trunk, or it
+            // would push a passing paw out of its step.
+            const float soft=sparse?0:full;
+            center.y-=(.08f*full+.15f*soft)*depth;
+            depth*=1+.15f*full+.17f*soft;
+            w*=1+.13f*soft;
             // Ribs widen on an inhale, more to the sides than along the back.
             float ribs=.016f*pose.breath*Spine::middle(station)*(1-gait);
             w*=spine.width(station)*(1+ribs)*(1+shape.trunk);
@@ -231,6 +236,13 @@ struct TailBend {
         constexpr Vec stalking[]={{0,79,-70},{-7,83,-88},{-17,92,-117},
             {-32,108,-142},{-56,131,-151},{-78,154,-147},{-91,170,-133},
             {-83,175,-109},{-65,171,-84}};
+        // Link directions of the other carriages: along the floor beside the cat,
+        // straight up with a hook, round the haunch to the paws, and hanging
+        // behind a walking cat with the tip turned up.
+        constexpr Vec laid[]={{-.80f,-.30f,-.50f},{-.92f,-.05f,-.30f},{-.92f,0,.35f},{-.62f,0,.78f},{-.25f,0,.97f},{.05f,.08f,1}};
+        constexpr Vec raised[]={{-.90f,-.05f,-.30f},{-.80f,.60f,-.15f},{-.25f,.97f,0},{.04f,1,.03f},{-.08f,1,.05f},{-.55f,.80f,.15f}};
+        constexpr Vec around[]={{-.96f,-.28f,.02f},{-.86f,-.08f,.50f},{-.28f,0,.96f},{.10f,0,1},{.50f,0,.86f},{.86f,.05f,.50f}};
+        constexpr Vec hung[]={{-.06f,-.70f,-.71f},{-.08f,-.98f,-.18f},{-.08f,-1,-.02f},{-.10f,-.96f,-.25f},{-.15f,-.50f,-.85f},{-.20f,.80f,-.56f}};
         auto guide=[&](int i,float ext,float lift) {
             Vec raised=blend(low[i],high[i],lift);
             raised=raised+(stalking[i]-blend(low[i],high[i],.5f))*(4*lift*(1-lift));
@@ -247,16 +259,21 @@ struct TailBend {
             Vec d=guide(i+2,j.unfold,j.lift)-guide(i+1,j.unfold,j.lift);
             // Bend in the plane of the curl, then sweep sideways. Integrate
             // directions instead of interpolating the tip in a straight line.
-            float angle=j.curl*(.35f+.65f*t);
+            const float sat=1-j.unfold,flat=(j.down+j.wrap)*sat;
+            d=unit(d)*(1-flat-j.up*sat-j.down*j.unfold)+unit(laid[i])*(j.down*sat)+unit(raised[i])*(j.up*sat)+
+              unit(around[i])*(j.wrap*sat)+unit(hung[i])*(j.down*j.unfold);
+            // On the floor there is no plane to curl in. The tip just lifts.
+            const float bow=j.curl*(.35f+.65f*t),angle=bow*(1-flat);
             float c=std::cos(angle),s=std::sin(angle);
             Vec axis=unit(Vec{j.unfold,0,j.unfold-1});
             d=d*c+cross(axis,d)*s+axis*(dot(axis,d)*(1-c));
+            d.y+=.6f*bow*flat;
             float yaw=j.sweep*(.5f+t);
             c=std::cos(yaw);s=std::sin(yaw);
             d={c*d.x+s*d.z,d.y,c*d.z-s*d.x};
             if(settled) {
                 Vec rest=settled->trail(i,root);
-                rest={c*rest.x+s*rest.z,rest.y+.35f*angle,c*rest.z-s*rest.x};
+                rest={c*rest.x+s*rest.z,rest.y+.35f*bow,c*rest.z-s*rest.x};
                 d=blend(settled->normal(unit(d),root),rest,settled->amount());
             }
             const float link=29-4*t;
@@ -393,7 +410,7 @@ struct PosedLimb {
         else shapeArm();
         // The per-paw tuck changes only in swing, preserving planted toes.
         for(int j=0;j<=limbRows;j++)
-            rows[j].width*=1-.24f*pose.articulation[i].tuck*(i<2?1:1-ease(float(j-wrist)/4));
+            rows[j].width*=1-.10f*pose.articulation[i].tuck*(1-ease(float(j-wrist)/4));
         if(raised>0) {
             for(int j=1;j<=wrist;j++) {
                 float spread=raised*(1-ease((j-4)/5.f));

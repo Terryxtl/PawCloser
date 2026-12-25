@@ -55,6 +55,23 @@ $('target').value=11;showTrials();assert.equal($('manual').disabled,true);
 $('target').value=3;showTrials();$('manual').onclick();sequence++;frame(0,false,false,'live');
 assert.equal(session.aborted[3],1);
 assert.equal(session.manual[3].length,0);
+// Three models on the same frames. Only Full answers the trial.
+last=null;sequence=0;
+function shared(action,x=0){
+ const points=Array.from({length:63},(_,i)=>i%3?.5:.5+x);
+ const m=(model,action)=>({model,action,accepted:!!action,points,width:.1,inference:model==='full'?9:6});
+ const models=[m('pet',0),m('lite',0),m('full',action)];
+ const d={...models[0],points:[],ms:sequence*200,sequence:sequence++,backend:'mock',pair:false,source:'live',models};
+ compare(d);observe(d);last={d};showTrials();showVersus();
+}
+shared(0);
+$('target').value=7;showTrials();$('manual').onclick();
+for(let i=0;i<=20;i++)shared(i===3?7:0,i%2?.01:0);
+assert.deepEqual(session.manual[7],[{calls:0,accepted:0,models:{pet:false,lite:false,full:true}}]);
+assert.match($('summary').textContent,/桌宠 0.1 · Lite 0.1 · Full 1.1/);
+assert.equal(versus.rows.get('full').counts[7],1);
+assert.ok(Math.abs(middle(versus.rows.get('full').shake)-.2)<1e-6);
+assert.match($('versusRows').innerHTML,/Full.*9.0 ms.*100.0%.*捏合 1/);
 """
 logic = script[script.index("const names="):script.index("function draw()")]
 subprocess.run([node], input=(setup + logic + checks).encode(), check=True)

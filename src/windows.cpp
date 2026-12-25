@@ -70,6 +70,7 @@ class App {
     HMONITOR ground=nullptr;
     int handed=0;
     bool perched=false,vacant=false,visitFailed=false;
+    POINT lastPointer{};
     static constexpr int handover=5; // frames
     VisionOptions vision;
     HandGestures gestures;
@@ -82,6 +83,7 @@ class App {
     } visionStats;
     FramePace pace;
     npr::Footprint footprint;
+    float reach=0; // the last column in use
     Area kept{}; // columns of the window in use, and its size
     unsigned calmFrames=0;
     bool hidden=false,inMenu=false;
@@ -90,6 +92,10 @@ class App {
     bool paused=false;
     POINT origin{},down{};
     int dpi=96;
+    Area seat{};  // the window's place, before it leans in from the edge
+    int edge=0;   // right end of that display
+    Lean lean;
+    bool leaning=false;
     std::vector<Screen> screens; // as last listed for the menu
     HKL typing=GetKeyboardLayout(0);
     ULONGLONG nextLayoutCheck=0;
@@ -320,11 +326,6 @@ class App {
             dirty=true;
         }
     }
-    void resize(POINT anchor,int scale) {
-        if(!placeDesktop(hwnd,anchor,scale,dpi)) return;
-        settings.percent=scale;
-        rebuild=true;
-    }
     // Take the remembered spot on the chosen display. Also the way back from
     // an unplugged display, a new resolution or a change of scaling.
     void settle() {
@@ -335,6 +336,8 @@ class App {
         RECT now{};
         GetWindowRect(hwnd,&now);
         dpi=screen->dpi;
+        seat=spot;edge=screen->full.right;
+        spot.left-=lean.pixels();spot.right-=lean.pixels();
         if(area(now)==spot) return;
         SetWindowPos(hwnd,HWND_TOPMOST,spot.left,spot.top,spot.width(),spot.height(),SWP_NOACTIVATE);
         rebuild|=area(now).width()!=spot.width();
@@ -345,7 +348,13 @@ class App {
         auto list=listScreens();
         if(!GetWindowRect(hwnd,&now)) return;
         if(auto screen=Perch::under(list,(now.left+now.right)/2,(now.top+now.bottom)/2)) {
-            settings.perch.keep(*screen,area(now));
+            auto spot=area(now);
+            // A lying cat that is still held at the edge has moved the desk in.
+            if(Lean::need(spot,reach,screen->full.right)>=-2) {
+                spot.left+=lean.pixels();spot.right+=lean.pixels();
+            }
+            settings.perch.keep(*screen,spot);
+            lean.rest(settings.perch.settle(*screen,settings.percent).left-now.left);
             saveSettings();
             settle();
         }
@@ -354,7 +363,8 @@ class App {
         if(benchmark.active()) {
             // Comparable runs need the same number of pixels on every machine.
             RECT work{};
-            if(SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0)) resize({work.right-20,work.bottom-12},scale);
+            if(SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0) &&
+               placeDesktop(hwnd,{work.right-20,work.bottom-12},scale)) rebuild=true;
             return;
         }
         settings.perch.home.clear();
@@ -419,6 +429,8 @@ class App {
         POINT p{};
         GetCursorPos(&p);
         visit.reach(perched && !pass && !pressed && sill.touches(place,p.x,p.y));
+        if(perched && (p.x!=lastPointer.x || p.y!=lastPointer.y) && sill.beside(place,p.x,p.y)) workbench.play();
+        lastPointer=p;
         if(perched) visit.keepAbove(bar.on(ground));
         return still;
     }
@@ -434,15 +446,26 @@ class App {
         if(!idle) graphics->present(scene?front(*scene):angle,posture,scene,settings.cats.current,shot);
         vacant=shot.empty && scene && scene->depart==1;
     }
+    // Keep a cat at the edge of the display in sight when it stretches out.
+    void leanIn(double dt) {
+        leaning=false;
+        if(!working || benchmark.active() || pressed || !seat.width()) return;
+        const int before=lean.pixels();
+        leaning=lean.follow(Lean::need(seat,reach,edge),dt);
+        if(lean.pixels()!=before)
+            SetWindowPos(hwnd,nullptr,seat.left-lean.pixels(),seat.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    }
     // Leave the empty sides of the picture to the windows below. A stream
     // needs a picture of constant size and a benchmark the whole of it.
     void trimSides() {
         RECT r{};
         if(!graphics || !GetClientRect(hwnd,&r)) return;
         auto columns=npr::Extent::whole();
-        if(working && !benchmark.active() && settings.stream==Stream::Off)
-            columns=footprint.follow(graphics->extent());
-        else footprint={};
+        if(working && !benchmark.active()) {
+            auto used=footprint.follow(graphics->extent());
+            reach=used.right;
+            if(settings.stream==Stream::Off) columns=used;
+        } else footprint={};
         const float zoom=r.right/npr::Extent::full;
         Area next{int(std::floor(columns.left*zoom)),0,int(std::ceil(columns.right*zoom)),r.bottom};
         if(columns.left==0 && columns.right==npr::Extent::full) next={0,0,int(r.right),int(r.bottom)};
@@ -829,12 +852,10 @@ class App {
         case Report: report(); break;
         case Quit: DestroyWindow(hwnd); return;
         case SavePower: settings.saver=!settings.saver; rebuild=true; break;
-        case Small: case Normal: case Large:{
-            RECT r{};
-            if(GetWindowRect(hwnd,&r)) resize({r.right,r.bottom},cmd==Small?40:cmd==Normal?100:140);
-            keepSpot();
+        case Small: case Normal: case Large:
+            settings.percent=cmd==Small?40:cmd==Normal?100:140;
+            settle();
             break;
-        }
         case AutoGPU: case FastGPU: case LowGPU: case SystemGPU:
             settings.pref=Preference(cmd-AutoGPU); rebuild=true; break;
         }
@@ -1098,11 +1119,12 @@ public:
                     }
                 }
                 trimSides();
+                leanIn(dt);
                 dirty=false;
                 double stamp=std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count();
                 // An open camera needs the full rate to poll fresh samples.
                 bool calm=benchmark.active()?benchmark.calm():
-                          working && !camera.active() && workbench.calm();
+                          working && !camera.active() && workbench.calm() && !leaning;
                 bool active=pace.advance(now,calm);
                 if(benchmark.active()) {
                     auto action=benchmark.present(stamp,active);
