@@ -64,7 +64,7 @@ cd panel; cargo test
 
 ## 安装包
 
-需要 Rust 和 [NSIS 3](https://nsis.sourceforge.io/Download)。主程序和设置窗口总是一起打包，没有 Rust 时不提供 `installer` 目标。CMake 找不到时用 `-DMAKENSIS=<makensis.exe 的路径>` 指定。
+需要 [NSIS 3](https://nsis.sourceforge.io/Download)。主程序和设置窗口总是一起打包。有 Rust 时自动构建设置窗口；没有 Rust 时，把现成的 `PawCloserPanel.exe`（可从同一提交的 [Actions 构建物](https://github.com/Terryxtl/PawCloser/actions/workflows/build.yml)中取得）放到 `PawCloser.exe` 旁边即可。CMake 找不到时用 `-DMAKENSIS=<makensis.exe 的路径>` 指定。
 
 ```powershell
 cmake --build build --target installer

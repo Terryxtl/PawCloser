@@ -4,6 +4,9 @@
 !ifndef PANEL
   !error "PANEL is missing. The app and its settings window ship together."
 !endif
+!if ! /FileExists "${PANEL}"
+  !error "Put a ready-made PawCloserPanel.exe beside PawCloser.exe, or install Rust to build it."
+!endif
 Unicode true
 SetCompressor /SOLID lzma
 ManifestDPIAware true
