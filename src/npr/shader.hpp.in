@@ -1,7 +1,13 @@
 #pragma once
 namespace paw::npr {
+// One literal per file. MSVC rejects a single literal over 16 KB.
 inline constexpr char shader[]=R"paw(
+@FUR@
+)paw" R"paw(
+@HAIR@
+)paw" R"paw(
 @COAT@
+)paw" R"paw(
 @TURNTABLE@
 )paw";
 }

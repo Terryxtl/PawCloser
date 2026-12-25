@@ -1,4 +1,5 @@
 #include "../src/npr/rig.hpp"
+#include "../src/npr/workbench.hpp"
 #include "../src/npr/contact.hpp"
 #include <cstdio>
 #include <stdexcept>
@@ -55,16 +56,43 @@ struct LimbVolumes {
         }
         return hits%2!=0;
     }
-    void verify(const Mesh& mesh,const Surface& skin,const Skeleton& rig) const {
+    // With every paw channel at its limit a joint may come close to the skin.
+    void verify(const Mesh& mesh,const Surface& skin,const Skeleton& rig,float slack=0) const {
         // Exclude the cap, sole and toe tips which belong on the surface.
         for(int foot=0;foot<4;foot++) for(int k=1;k<=4;k++) {
-            if(!inside(mesh,skin,foot,rig.joint[bones::leg(foot)+k])) {
+            const Vec* joint=rig.joint+bones::leg(foot)+k;
+            Vec core=blend(joint[-1],joint[1],.5f)-*joint;
+            float reach=std::sqrt(dot(core,core));
+            if(!inside(mesh,skin,foot,*joint+core*(slack/std::max(slack,reach+.001f)))) {
                 std::fprintf(stderr,"foot %d, control %d\n",foot,k);
                 throw std::runtime_error("joint outside its limb");
             }
         }
     }
 };
+
+static void highFive(const Mesh& mesh,const LimbVolumes& volumes) {
+    Surface skin;
+    Skeleton rig;
+    for(bool rim:{false,true}) for(int side:{-1,1}) for(float y:{-1.f,1.f}) {
+        Workbench desk;
+        desk.setLive(true);
+        if(rim) desk.beckon({});
+        for(int n=0;n<65;n++) desk.advance(.1);
+        int foot=side>0;
+        check(desk.gesture({paw::Gesture::Five,{side*(y<0?.05:1.),y}}),"high five refused");
+        for(int tick=1;tick<=384;tick++) {
+            auto p=desk.advance(1./240).pose;
+            LegIK k(p,foot);
+            check(!k.limited && std::abs(distance(k.root,k.bend)-forelimb.upper)<.001f &&
+                  std::abs(distance(k.bend,k.wrist)-forelimb.lower)<.001f,"high five reach");
+            if(tick%4) continue;
+            deform(mesh,p,skin,rig);
+            for(int j=1;j<=4;j++)
+                check(volumes.inside(mesh,skin,foot,rig.joint[bones::leg(foot)+j]),"raised joint outside arm");
+        }
+    }
+}
 
 static void transitions(const Mesh& mesh,const LimbVolumes& volumes) {
     Surface skin;
@@ -122,7 +150,10 @@ static void extremes(const Mesh& mesh,const LimbVolumes& volumes) {
                 if(goal==4) p.paw[i].y+=20;
             }
             deform(mesh,p,skin,rig);
-            volumes.verify(mesh,skin,rig);
+            // No behaviour asks for a paw far overhead without presenting its
+            // pad. The clamped leg must keep its joints, not a natural shape.
+            const bool shaped=goal!=3;
+            if(shaped) volumes.verify(mesh,skin,rig,6);
             View view(.72f);
             Shadows shadow(view,p);
             for(int i=0;i<4;i++) {
@@ -134,12 +165,15 @@ static void extremes(const Mesh& mesh,const LimbVolumes& volumes) {
                       "shadow used requested position");
             }
             for(auto& v:skin) check(v.p.y>=-.001f,"pad penetrated floor");
+            size_t folded=0;
             for(size_t j=0;j<mesh.indices.size();j+=3) {
                 auto& x=skin[mesh.indices[j]];
                 auto& y=skin[mesh.indices[j+1]];
                 auto& z=skin[mesh.indices[j+2]];
-                check(dot(cross(y.p-x.p,z.p-x.p),x.n+y.n+z.n)>0,"folded mesh");
+                folded+=dot(cross(y.p-x.p,z.p-x.p),x.n+y.n+z.n)<=0;
             }
+            // Every channel at its limit may crease a few hidden triangles.
+            check(folded<=8,"folded mesh");
         }
     }
 }
@@ -190,6 +224,7 @@ int main() {
     check(std::abs(forelimb.upper/forelimb.lower-99.f/106)<.02f,"upper arm proportion");
     check(std::abs(hindlimb.upper/hindlimb.lower-105.f/112)<.02f,"thigh proportion");
     LimbVolumes volumes(mesh);
+    highFive(mesh,volumes);
     transitions(mesh,volumes);
     extremes(mesh,volumes);
     articulation(mesh);

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PawCloser · 手势调试台</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1119;--panel:#141c27;--line:#293443;--text:#edf3f8;--muted:#98a9bd;--mint:#70e6bb;--gold:#ffcd89}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 'Microsoft YaHei UI',system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:0 30px 28px}header,.row,.tools,.controls,.title{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{min-height:74px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:11px;font:700 21px system-ui;letter-spacing:-.7px}.logo svg{width:37px;height:37px}h1,h2,p{margin:0}h1{font-size:17px;font-weight:500;border-left:1px solid #374352;padding-left:16px}h2{font-size:15px;font-weight:600}.end{margin-left:auto}.muted,small{color:var(--muted);font-size:12px}.num,b{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}b{font-weight:500}.tools{margin:22px 0 16px;gap:12px}button,select{font:inherit;border-radius:9px;padding:9px 15px;border:1px solid #354253;color:var(--text);background:#1a2533;cursor:pointer}select{padding:8px 10px}button:hover,select:hover{border-color:var(--mint)}button:disabled,select:disabled{opacity:.5;cursor:default}#start{background:var(--mint);border:0;color:#09271f;font-weight:700;min-width:125px}#start.running{background:#ffb7ac;color:#3c1414}label{display:inline-flex;align-items:center;gap:7px;color:#c1cede;font-size:13px;cursor:pointer}input{accent-color:var(--mint);margin:0;width:15px;height:15px}.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(325px,1fr);gap:18px}.panel{border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden}.title{padding:15px 19px;min-height:54px}.status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}.status:before{content:'';display:block;width:7px;height:7px;background:currentColor;border-radius:50%}.live,.good{color:var(--mint)}.warn{color:var(--gold)}
+.view{background-color:#0a1017;position:relative;aspect-ratio:4/3;isolation:isolate}.view:before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(#2a3a48 1px,transparent 1px) center/19px 19px;mask-image:linear-gradient(90deg,#0004,#000,#0004)}canvas{display:block;width:100%;height:100%;object-fit:contain}.empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;justify-items:center;padding:26px}.empty svg{width:85px;height:94px;margin-bottom:18px}.empty strong{font-size:18px}.empty p{margin-top:9px;font-size:13px;color:#a6b7c8;max-width:345px}.empty[hidden]{display:none}.controls{padding:15px 18px;gap:16px}.controls button,.link{font-size:12px;padding:4px 9px}.link{background:transparent;color:var(--muted)}.metric{font:12px Consolas,monospace;color:#adbed0}.right{display:flex;flex-direction:column;gap:16px}.detail{padding:0 19px 16px}#action{font-size:25px;font-weight:650;letter-spacing:.3px}#reason{color:#b3c2d2;font-size:13px;min-height:43px;margin:6px 0 14px}.divider{border-top:1px solid var(--line)}.data{display:grid;grid-template-columns:repeat(2,1fr);gap:15px 12px;padding:14px 0}.data span{display:block;font-size:12px;color:var(--muted)}.data strong{font-size:16px;font-weight:500}progress{appearance:none;display:block;width:100%;height:6px;border:0;margin:9px 0 14px}progress::-webkit-progress-bar{background:#2a3543;border-radius:4px}progress::-webkit-progress-value{background:var(--mint);border-radius:4px}#curl::-webkit-progress-value{background:var(--gold)}.events{flex:1;min-height:148px}.history{padding:0 18px 14px;max-height:190px;overflow:auto}.event{padding:8px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;font-size:13px}.event small{margin-left:auto}.foot{margin-top:16px;color:var(--muted);font-size:12px}.foot strong{color:#d8e2ed}.note{margin:0 0 16px;border:1px solid #604838;border-radius:8px;background:#32271e;padding:10px 14px;color:var(--gold)}
+@media(max-width:880px){main{padding:0 15px 18px}.grid{grid-template-columns:1fr}.right{display:grid;grid-template-columns:1fr 1fr}.tools .end{margin-left:0}.tools{gap:9px}header .muted{display:none}}
+@media(max-width:610px){.right{grid-template-columns:1fr}.controls{gap:11px}.tools{font-size:13px}.title{padding:12px 15px}.controls .end{margin-left:0}.logo{font-size:18px}h1{font-size:15px}.empty svg{height:60px}.empty strong{font-size:15px}}
+</style>
+<main>
+<header><div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#70e6bb"/><g fill="#102923"><ellipse cx="9" cy="17" rx="3" ry="4"/><ellipse cx="16" cy="11.5" rx="3" ry="4.5"/><ellipse cx="24" cy="11.5" rx="3" ry="4.5"/><ellipse cx="31" cy="17" rx="3" ry="4"/><path d="M10 27Q10 24 16 19Q20 15 24 19Q30 24 30 27C30 34 23 30 20 30S10 34 10 27"/></g></svg>PawCloser</div><h1>手势调试台</h1><span class="end muted">本机处理 · 单手模式 · 无音频</span><button class="link" id="quit">退出服务</button></header>
+<div class="tools">
+<label>输入<select id="source"><option value="live">前置摄像头</option><option value="replay" disabled>本地录像</option></select></label>
+<label>灵敏度<select id="sensitivity"><option value="0">低</option><option value="1" selected>标准</option><option value="2">高</option></select></label>
+<label>起始位置<select id="near"><option value="0">工作台</option><option value="1">已搭边</option></select></label>
+<button id="start" class="end">开启预览</button></div>
+<div class="note" id="error" role="alert" hidden></div>
+<section class="panel" style="margin-bottom:16px">
+<div class="title"><h2>P4 手势</h2><select id="target" aria-label="试次目标"></select>
+<button id="manual" disabled>测试一次</button><small id="pairHint"></small></div>
+<div class="title"><h2>P3 勾手实验</h2><button id="left" disabled>左手一次</button><button id="right" disabled>右手一次</button>
+<button id="negative" disabled>开始负样本 · 30 分钟</button><button id="interrupt" disabled>中断本次</button>
+<button class="link" id="saveSummary" disabled>保存统计</button>
+<strong class="good" id="cue">开启预览后，先将手移出画面</strong></div>
+<div class="detail"><p id="summary" style="white-space:pre-line;max-height:9em;overflow:auto"></p>
+<small>每次 4 秒，只做一组指定动作。负样本期间正常打字、喝水、摸脸。新预览首帧会清空上轮统计。</small></div>
+</section>
+<div class="grid"><section class="panel">
+<div class="title"><h2>手部预览</h2><span class="status" id="status">已停止</span><span class="end metric" id="rate">— FPS</span></div>
+<div class="view"><canvas id="canvas" width="640" height="480" aria-label="镜头与手部骨骼"></canvas>
+<div class="empty" id="empty"><svg viewBox="0 0 82 95" fill="none" aria-hidden="true"><path d="M9 26V13Q9 7 15 7H27M55 7H67Q73 7 73 13V26M73 69V82Q73 88 67 88H55M27 88H15Q9 88 9 82V69" stroke="#4e6c77" stroke-width="2.7"/><path d="M37 75L25 60L15 48Q14 39 21 42L30 50V24Q33 18 37 23L38 40V17Q42 11 46 17L47 39V22Q51 17 54 23L55 43V33Q59 27 63 33V55Q63 65 55 75" stroke="#70e6bb" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><strong id="prompt">开启预览，检查手势</strong><p id="help">请先停止桌宠摄像头，让单手完整入镜。调试页不会自动录像。</p></div></div>
+<div class="controls"><label><input type="checkbox" checked id="mirror">镜像</label><label><input type="checkbox" checked id="bones">骨骼</label><label><input type="checkbox" id="numbers">点号</label><label><input type="checkbox" id="zone">抚摸区</label><button id="freeze" class="end" disabled>定格分析</button></div>
+</section>
+<aside class="right"><section class="panel"><div class="title"><h2>手势判定</h2><span class="end muted" id="position">工作台模拟</span></div>
+<div class="detail"><div id="action">等待输入</div><p id="reason">画面和骨骼同步显示。选择已搭边可单独测试抚摸和推回。</p>
+<div class="divider data"><div><span>模型手别 / 置信度</span><strong id="side">—</strong></div><div><span>掌心朝向</span><strong id="normal">—</strong></div><div><span>伸直手指（不含拇指）</span><strong id="fingers">—</strong></div><div><span id="backend">推理耗时</span><strong id="latency">—</strong></div></div>
+<div class="row"><span>勾手召唤</span><span id="bendText" class="end num">0 / 2</span></div><progress id="curl" max="2" value="0"></progress>
+<div class="row"><span>停掌击掌</span><span id="holdText" class="end num">0 / 520 ms</span></div><progress id="hold" max="520" value="0"></progress>
+<small id="raw">掌宽 —　法线 Y / Z —　食指弯曲余弦 —</small></div></section>
+<section class="panel events"><div class="title"><h2>动作记录</h2><button class="end link" id="clear">清空</button></div><div class="history" id="history"><small>识别到动作后，将显示模拟工作台是否接收。</small></div></section></aside></div>
+<div class="foot"><strong>本地开发模式</strong>　调试页独立运行，不控制桌宠。定格时仍在采集和识别，停止或关闭页面会释放调试页的摄像头。手别分数只表示左右手分类的把握程度。</div>
+</main>
+<script>
+if(location.protocol==='file:'){
+ document.getElementById('error').hidden=false;
+ document.getElementById('error').textContent='请双击 tools\\vision_debug.cmd 启动本地识别服务，再使用自动打开的页面。';
+ document.getElementById('start').disabled=true;
+ document.getElementById('quit').disabled=true;
+}
+const $=id=>document.getElementById(id), canvas=$('canvas'), ctx=canvas.getContext('2d');
+const names=['','勾手召唤','指尖追踪','击掌','抚摸','推回','挥手','捏合','竖拇指','剪刀手','握拳','双手比心','快速横移扑击'];
+names.forEach((name,id)=>{if(id)$('target').add(new Option(name,id))});
+const lines=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[17,0]];
+let controller, last, frozen, prevAction=0, ticks=[], holdMs=520;
+const hands={left:'左手',right:'右手'};
+let session, trial;
+function showTrials(){
+ const ready=!!last&&!trial&&!frozen&&!session.changed;
+ const heart=+$('target').value===11;
+ $('target').disabled=!!trial;
+ $('pairHint').textContent=heart&&!last?.d.pair?'比心需用 --pair 启动':'';
+ $('manual').disabled=!ready||!!last.d.points.length||!!last.d.cooldown||(heart&&!last.d.pair);
+ for(const side in hands)
+  $(side).disabled=!ready||last.d.points.length>0||last.d.cooldown>0||session[side].length>=20;
+ $('negative').disabled=!ready||!!session.negative;
+ $('interrupt').disabled=!trial;
+ $('saveSummary').disabled=!session||!!trial;
+ if(!session)return;
+ const lines=[session.label+' · 中断 '+session.breaks+' 次'];
+ if(session.changed)lines.push('来源或后端已变化，统计截至切换前');
+ for(const side in hands){
+  const results=session[side], hits=results.filter(r=>r.calls);
+  const counts={};
+  for(const r of results)if(!r.calls)counts[r.reason]=(counts[r.reason]||0)+1;
+  const reasons=Object.entries(counts).map(([k,v])=>k+v).join(' ');
+  const rate=results.length?' ('+(100*hits.length/results.length).toFixed(1)+'%)':'';
+  const spans=hits.map(r=>r.span).filter(Number.isFinite);
+  const timing=spans.length?'　双勾采样最长 '+Math.max(...spans)+' ms':'';
+  const outcome=session.source!=='live'||results.length!==20?'':hits.length>=18?' 达标':' 未达标';
+  lines.push(hands[side]+' '+results.length+'/20　命中 '+hits.length+rate+outcome+'　接收 '+hits.filter(r=>r.accepted).length+
+   '　重复 '+hits.reduce((n,r)=>n+r.calls-1,0)+timing+'　'+results.map(r=>r.calls?'✓':'×').join('')+' '+reasons);
+ }
+ for(const [id,results] of session.manual.entries()){
+  if(!id)continue;
+  const hits=results.filter(r=>r.calls);
+  const rate=results.length?' ('+(100*hits.length/results.length).toFixed(1)+'%)':'';
+  lines.push('P4 '+names[id]+'　命中 '+hits.length+'/'+results.length+rate+
+   '　接收 '+hits.filter(r=>r.accepted).length+'　中断 '+session.aborted[id]+
+   '　'+results.map(r=>r.calls?'✓':'×').join(''));
+ }
+ const neg=session.negative;
+ if(neg)lines.push('负样本 '+neg.status+'　有效 '+Math.floor(neg.elapsed/1000)+'/1800 秒　误召回 '+neg.calls+'　接收 '+neg.accepted+
+   (session.source!=='live'||neg.status!=='完整'?'':neg.calls<=1?' 达标':' 未达标'));
+ $('summary').textContent=lines.join('\n');
+}
+$('saveSummary').onclick=()=>{
+ if(!session||trial)return;
+ const text=['PawCloser · 手势实验 · '+new Date().toISOString(),$('summary').textContent,
+  ...Object.entries(session.interruptions).map(([reason,n])=>reason+' × '+n)];
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+text.join('\r\n')],{type:'text/plain;charset=utf-8'}));
+ const a=document.createElement('a');
+ a.href=url;a.download='PawCloser-'+session.source+'-'+Date.now()+'.txt';a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+function finishTrial(reason){
+ if(!trial)return;
+ const t=trial;
+ trial=null;
+ if(reason){
+  if(t.kind==='manual')session.aborted[t.target]++;
+  session.breaks++;
+  session.interruptions[reason]=(session.interruptions[reason]||0)+1;
+  $('cue').textContent=reason+'，本次中断';
+ }else if(t.kind==='manual'){
+  session.manual[t.target].push({calls:t.calls,accepted:t.accepted});
+  $('cue').textContent=names[t.target]+(t.calls?'命中':'未命中')+'，请收手';
+ }else if(t.kind==='negative'){
+  $('cue').textContent='已满 30 分钟';
+ }else{
+  t.reason=!t.seen?'未检出':!t.valid?'无稳定关键点':!t.facing?'朝向不符':'未触发';
+  session[t.kind].push(t);
+  $('cue').textContent=hands[t.kind]+(t.calls?'命中':'未命中')+'，请收手';
+ }
+ if(t.kind==='negative')t.status=reason?'中断（仅部分）':'完整';
+ showTrials();
+}
+$('target').onchange=showTrials;
+for(const kind of [...Object.keys(hands),'negative','manual']){
+ $(kind).onclick=()=>{
+  if($(kind).disabled)return;
+  trial={kind,target:kind==='manual'?+$('target').value:1,elapsed:0,calls:0,accepted:0,status:'进行中'};
+  if(kind==='negative')session.negative=trial;
+  $('cue').textContent='等待起始帧';
+  showTrials();
+ };
+}
+$('interrupt').onclick=()=>finishTrial('手动停止');
+let receivedAt=0;
+setInterval(()=>{
+ if(trial&&performance.now()-receivedAt>1500)finishTrial('预览停滞');
+},500);
+function observe(d){
+ receivedAt=performance.now();
+ if(!last){
+  const source=d.source==='live'?'摄像头采集':'录像回放（不可验收）';
+  session={manual:names.map(()=>[]),aborted:names.map(()=>0),
+   source:d.source,label:source+(d.pair?' · 双手':' · 单手')+' · '+d.backend+' · 灵敏度 '+$('sensitivity').selectedOptions[0].text+
+   ' · '+$('near').selectedOptions[0].text,left:[],right:[],breaks:0,interruptions:{}};
+  $('cue').textContent='试次前请收手，等待冷却结束';
+  return;
+ }
+ if(d.pair!==last.d.pair||d.backend!==last.d.backend||d.source!==last.d.source){
+  session.changed=true;
+  finishTrial('来源或后端变化');
+  $('cue').textContent='来源或后端变化，请重启预览';
+  return;
+ }
+ if(!trial)return;
+ const p=last.d,t=trial,delta=d.ms-p.ms;
+ if(d.sequence!==p.sequence+1||
+    delta<=0||delta>(p.interval===250?500:240)){
+  finishTrial('采样不连续或后端变化');
+  return;
+ }
+ const negative=t.kind==='negative',limit=negative?1800000:4000;
+ if(t.start===undefined){
+  if(!negative&&(d.points.length||d.cooldown))return finishTrial('请先收手');
+  t.start=d.ms;
+ }
+ t.elapsed=Math.min(limit,d.ms-t.start);
+ if(d.ms-t.start<=limit){
+  if(d.action===t.target){
+   if(!t.calls)t.span=d.candidateMs;
+   // Track is emitted on every qualifying frame.
+   if(t.target!==2||!t.calls)t.calls++;
+   if(d.accepted)t.accepted++;
+  }
+  t.seen||=!!d.points.length;
+  t.valid||=!!d.width&&Math.abs(d.score)>=.7;
+  t.facing||=!!d.facing;
+ }
+ if(t.elapsed===limit)return finishTrial();
+ $('cue').textContent=negative?'请正常活动':(t.kind==='manual'?'现在做'+names[t.target]:hands[t.kind]+' 现在双勾')+' · 剩余 '+((limit-t.elapsed)/1000).toFixed(1)+' 秒';
+}
+function draw(){
+ const frame=frozen||last;
+ if(!frame) return;
+ const {im,d}=frame,w=im.width,h=im.height,mirror=$('mirror').checked;
+ canvas.width=w;canvas.height=h;
+ if(mirror){ctx.translate(w,0);ctx.scale(-1,1)}
+ ctx.drawImage(im,0,0);ctx.resetTransform();
+ if($('zone').checked){
+  ctx.fillStyle='#78fad518';ctx.fillRect(.19*w,0,.62*w,.52*h);
+  ctx.strokeStyle='#8ff3d4';ctx.setLineDash([7,6]);ctx.lineWidth=2;ctx.strokeRect(.19*w,0,.62*w,.52*h);ctx.setLineDash([]);
+ }
+ if(!d.points.length) return;
+ for(const points of [d.points,d.second]){
+  if(!points?.length)continue;
+  const xy=i=>[(mirror?1-points[3*i]:points[3*i])*w,points[3*i+1]*h];
+  if($('bones').checked){
+   ctx.lineJoin='round';ctx.lineCap='round';
+   for(const path of lines){ctx.beginPath();for(const i of path)ctx.lineTo(...xy(i));
+    ctx.lineWidth=6;ctx.strokeStyle='#071820b0';ctx.stroke();ctx.lineWidth=3;ctx.strokeStyle='#70ffcf';ctx.stroke()}
+   for(let i=0;i<21;i++){ctx.beginPath();ctx.arc(...xy(i),i===8?7:4.5,0,Math.PI*2);ctx.fillStyle=i===8?'#ffae4f':'#fff';ctx.fill();ctx.strokeStyle='#142933';ctx.lineWidth=2;ctx.stroke()}
+  }
+  if($('numbers').checked){ctx.font='bold 14px Consolas';ctx.lineWidth=3;ctx.strokeStyle='#111';ctx.fillStyle='#fff';
+   for(let i=0;i<21;i++){const [x,y]=xy(i);ctx.strokeText(i,x+6,y-6);ctx.fillText(i,x+6,y-6)}}
+ }
+}
+function rejection(d){
+ if(d.action===5)return '猫已返回或正在返程';
+ if(!d.near&&d.calling)return '还未搭稳';
+ return '当前动作未结束';
+}
+function describe(d){
+ if(!d.points.length)return ['未检测到手','手掌朝向镜头，稍微远离镜头，确保手腕和所有指尖在画面中。'];
+ if(Math.abs(d.score)<.70)return ['手别不稳定','左右手分类低于 70%，连续动作已重置。请稍微转正手掌。'];
+ if(!d.width)return ['关键点无效','手掌过小、过近或关节重叠，请调整距离。'];
+ if(d.action && d.action!==2)return [names[d.action],d.accepted?'模拟工作台已接收本次动作。':'已识别，'+rejection(d)+'。'];
+ if(d.points.some((p,i)=>i%3!==2&&(p<0||p>1)))return ['手部超出画面','请稍微后移，让指尖和手腕都进入取景框。'];
+ if(d.cooldown)return ['动作冷却中',`剩余 ${d.cooldown} ms。指尖仍可追踪。`];
+ if(!d.near&&d.ny>=.48&&d.others===3&&d.index&&!d.facing)return ['掌心向下','抚摸需要先召唤，或切换到已搭边。'];
+ if(d.bent)return ['食指弯曲','再次伸直食指，完成一次勾手。'];
+ if(d.index&&!d.others)return ['指尖追踪',d.facing?'保持掌心朝前，连续勾动食指两次即可召唤。':'可追踪指尖。召唤时请让掌心朝向镜头，食指向上。'];
+ if(d.index&&d.others===3){
+  if(d.ny>=.48&&(!d.facing||d.near))return ['掌心向下',!d.zone?'掌心不在抚摸区，请打开区域提示并把手抬高。':'在抚摸区内左右移动一个来回，保持手掌展开。'];
+  if(d.facing)return ['张开手掌',d.held>=holdMs?'再次击掌前先收手。':'手掌保持稳定，横移或前后晃动会重置击掌计时。'];
+ }
+ return ['已检测到手',d.facing?'只伸食指可追踪，伸直四指可击掌。':'请转正手掌并保持手指向上。'];
+}
+function metrics(d){
+ const [title,hint]=describe(d);
+ $('action').textContent=title;$('action').className=d.action&&d.accepted?'good':!d.width?'warn':'';
+ $('reason').textContent=hint;$('position').textContent=d.near?'已搭边':d.calling?'走近中':'桌前 / 返程';
+ $('side').textContent=d.score?`${d.score>0?'Right':'Left'} · ${Math.round(Math.abs(d.score)*100)}%`:'—';
+ $('normal').textContent=!d.width?'—':d.facing?'朝向镜头':d.ny>=.48?'向下':'侧向 / 背向';
+ $('backend').textContent=d.backend+' · 推理耗时';
+ $('fingers').textContent=d.width?`${d.index+d.others} / 4`:'—';$('latency').textContent=d.inference+' ms';
+ $('curl').value=d.bends;$('bendText').textContent=`${d.bends} / 2`;
+ $('hold').value=d.held;$('holdText').textContent=`${d.held} / ${holdMs} ms`;
+ $('raw').textContent=d.width?`掌宽 ${(100*d.width).toFixed(1)}%　法线 Y / Z ${d.ny.toFixed(2)} / ${d.nz.toFixed(2)}　食指 ${d.flex.toFixed(2)}`:'掌宽 —　法线 Y / Z —　食指弯曲余弦 —';
+}
+function record(d){
+ ticks.push(d.ms);while(ticks.length>20)ticks.shift();
+ const rate=(ticks.length-1)*1000/(d.ms-ticks[0]);
+ $('rate').textContent=`${(d.ms/1000).toFixed(1)} s  ·  ${Number.isFinite(rate)?rate.toFixed(1):'—'} FPS`;
+ if(d.action&&(d.action!==2||prevAction!==2)){
+  const row=document.createElement('div');row.className='event';
+  row.innerHTML=`<b class="muted">${(d.ms/1000).toFixed(2)} s</b><span>${names[d.action]}</span><small class="${d.accepted?'good':'warn'}">${d.accepted?'已接收':rejection(d)}</small>`;
+  const h=$('history');if(h.querySelector(':scope > small'))h.replaceChildren();h.prepend(row);if(h.childElementCount>40)h.lastChild.remove();
+ }
+ prevAction=d.action;
+}
+function status(s,active=false){$('status').textContent=s;$('status').classList.toggle('live',active)}
+function reset(){
+ controller=null;frozen=last=null;finishTrial('流结束');showTrials();ctx.clearRect(0,0,canvas.width,canvas.height);$('empty').hidden=false;
+ $('freeze').disabled=true;$('freeze').textContent='定格分析';$('start').classList.remove('running');
+ for(const el of document.querySelectorAll('select'))el.disabled=false;
+ sourceLabel();status('已停止');$('rate').textContent='— FPS';
+ $('action').textContent='等待输入';$('action').className='';
+ $('reason').textContent='选择已搭边可单独测试抚摸和推回。';
+ $('backend').textContent='推理耗时';
+ for(const id of ['side','normal','fingers','latency'])$(id).textContent='—';
+ $('curl').value=0;$('bendText').textContent='0 / 2';$('raw').textContent='掌宽 —　法线 Y / Z —　食指弯曲余弦 —';
+}
+function sourceLabel(){
+ const file=$('source').value==='replay';$('start').textContent=file?'开始回放':'开启预览';
+ $('prompt').textContent=file?'回放本机测试录像':'开启预览，检查手势';
+ $('position').textContent=$('near').value==='1'?'搭边模拟':'工作台模拟';
+ $('help').textContent=file?'使用本地模型重新识别，不会打开摄像头。':'请先停止桌宠摄像头，让单手完整入镜。调试页不会自动录像。';
+ holdMs=[604,520,437][Number($('sensitivity').value)];$('hold').max=holdMs;$('holdText').textContent=`0 / ${holdMs} ms`;$('hold').value=0;
+}
+function stop(){if(controller){controller.abort();reset()}}
+async function run(){
+ if(controller){stop();return}
+ const source=$('source').value,live=source==='live';
+ const current=controller=new AbortController();ticks=[];prevAction=0;$('clear').click();
+ for(const el of document.querySelectorAll('select'))el.disabled=true;
+ $('error').hidden=true;$('start').textContent=live?'停止预览':'停止回放';$('start').classList.add('running');status('正在加载');$('prompt').textContent='正在启动本地模型…';
+ try{
+  const res=await fetch('/stream',{method:'POST',headers:{'X-PawCloser':'preview'},signal:current.signal,
+   body:JSON.stringify({source,sensitivity:+$('sensitivity').value,near:$('near').value==='1'})});
+  if(!res.ok)throw Error(res.status===409?'已有预览正在运行，请先关闭另一个页面的预览。':'本地调试服务不可用。');
+  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
+  while(current===controller){
+   const {done,value}=await reader.read();if(done)break;
+   buffer+=value;const rows=buffer.split('\n');buffer=rows.pop();
+   for(const row of rows){
+    const d=JSON.parse(row);if(d.error)throw Error(d.error);
+    const im=new Image();im.src='data:image/jpeg;base64,'+d.image;await im.decode();if(current!==controller)return;
+    observe(d);last={d,im};showTrials();$('empty').hidden=true;$('freeze').disabled=false;record(d);
+    status(frozen?'定格 · 后台识别中':live?'摄像头开启':'录像回放',true);
+    if(!frozen){draw();metrics(d)}
+   }
+  }
+ }catch(e){if(current===controller){$('error').textContent=e.message;$('error').hidden=false}}
+ finally{if(current===controller){stop();if(!live&&$('error').hidden)$('prompt').textContent='回放结束，动作记录已保留'}}
+}
+$('quit').onclick=async()=>{
+ stop();
+ try{
+  const res=await fetch('/quit',{method:'POST',headers:{'X-PawCloser':'preview'}});
+  if(!res.ok)throw Error();
+  $('prompt').textContent='本地服务已退出';$('help').textContent='可以关闭此页。再次调试请运行 vision_debug.cmd。';
+  $('quit').disabled=$('start').disabled=true;
+ }catch{$('error').hidden=false;$('error').textContent='无法连接本地服务。'}
+};
+$('start').onclick=run;$('source').onchange=$('sensitivity').onchange=$('near').onchange=sourceLabel;
+$('clear').onclick=()=>{$('history').innerHTML='<small>等待识别到手势…</small>'};
+$('freeze').onclick=()=>{frozen=frozen?null:last;showTrials();$('freeze').textContent=frozen?'继续显示':'定格分析';draw();metrics((frozen||last).d)};
+for(const el of document.querySelectorAll('input'))el.onchange=draw;
+window.addEventListener('pagehide',stop);window.addEventListener('keydown',e=>{if(e.key==='Escape')stop()});
+sourceLabel();
+</script>
+</html>

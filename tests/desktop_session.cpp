@@ -48,12 +48,48 @@ static void registration() {
 }
 
 struct FakeProbe {
-    static inline int started=0,cancelled=0;
+    static inline int started=0,cancelled=0,prepared=0,forgotten=0;
     static inline Verdict result=Verdict::Pending;
+    bool prepare() {++prepared;return true;}
+    void forget() {++forgotten;}
     void begin() {++started;}
     void cancel() {++cancelled;}
     Verdict poll() {return result;}
 };
+static void preparation() {
+    struct Desk {
+        int taps=0,blocks=0;
+        bool listening() const {return true;}
+        void tap(KeyCue) {++taps;}
+        void suppressTyping() {++blocks;}
+    } desk;
+    TapGuard<FakeProbe> guard;
+    const int start=FakeProbe::started,cancels=FakeProbe::cancelled;
+    FakeProbe::result=Verdict::Pending;
+    guard.prepare();
+    guard.prepare();
+    guard.poll(desk);
+    FakeProbe::result=Verdict::Allow;
+    check(guard.poll(desk)==Verdict::Pending && !desk.taps && !desk.blocks,
+          "preparation reached the desk");
+    guard.request({});
+    guard.prepare();
+    FakeProbe::result=Verdict::Password;
+    check(guard.poll(desk)==Verdict::Password && !desk.taps && desk.blocks==1,
+          "prepare bypassed password check");
+    check(FakeProbe::prepared==1 && FakeProbe::started==start+1,"duplicate or overlapping preparation");
+    guard.prepare();
+    guard.request({});
+    check(FakeProbe::cancelled==cancels+1 && FakeProbe::started==start+2,
+          "key reused unfinished preparation");
+    FakeProbe::result=Verdict::Allow;
+    check(guard.poll(desk)==Verdict::Allow && desk.taps==1,"fresh check after preparation");
+    guard.prepare();
+    guard.reset();
+    check(FakeProbe::cancelled==cancels+2 && FakeProbe::forgotten==1,
+          "preparation survived session reset");
+    check(guard.poll(desk)==Verdict::Pending && desk.taps==1,"late preparation result");
+}
 static void privacy() {
     npr::Workbench desk;
     TapGuard<FakeProbe> guard;
@@ -68,20 +104,20 @@ static void privacy() {
             check(desk.takeSound()==DeskSound::Silent,"blocked key sounded");
         }
     };
-    for(int i=0;i<8000;i++) guard.request();
+    for(int i=0;i<8000;i++) guard.request({});
     quiet(10);
     check(FakeProbe::started==1,"unbounded checks");
     FakeProbe::result=Verdict::Block;
     quiet(120);
-    guard.request();
+    guard.request({});
     guard.cancel();
     FakeProbe::result=Verdict::Allow;
     quiet(120);
     check(FakeProbe::cancelled==1,"late result after cancellation");
-    guard.request();
+    guard.request({});
     guard.poll(desk);
     desk.advance(dt);
-    guard.request();
+    guard.request({});
     FakeProbe::result=Verdict::Block;
     guard.poll(desk);
     bool landed=false;
@@ -93,7 +129,7 @@ static void privacy() {
     }
     check(landed,"in-flight movement snapped");
     FakeProbe::result=Verdict::Allow;
-    guard.request();
+    guard.request({});
     guard.poll(desk);
     int taps=0;
     for(int i=0;i<120;i++) {
@@ -111,7 +147,7 @@ static void privacy() {
         check(!scene.bench.press[1].drop,"old intent after resume");
         check(desk.takeSound()==DeskSound::Silent,"old sound after resume");
     }
-    guard.request();
+    guard.request({});
     desk.setLive(false);
     guard.poll(desk);
     check(FakeProbe::cancelled==2,"disabled result accepted");
@@ -120,5 +156,6 @@ static void privacy() {
 int main() {
     registration();
     privacy();
+    preparation();
     std::puts("session failure, pause, revoke, privacy and audio checks passed");
 }

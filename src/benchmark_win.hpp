@@ -2,6 +2,7 @@
 #include "baseline.hpp"
 #include "npr/study.hpp"
 #include "adapters.hpp"
+#include "beat.hpp"
 #include <windows.h>
 #include <cwchar>
 #include <cstdio>
@@ -15,7 +16,30 @@ class Benchmark {
     RecoveryProbe recovery;
     Preference preference=Preference::Auto;
     AdapterId original=0;
-    bool probe=false;
+    bool probe=false,steady=false;
+    npr::Workbench desk{42};
+    // Two more unattended loops: cats changing over without a pause, and a
+    // song at 120 BPM through the real analyser.
+    bool handoff=false,song=false;
+    BeatTracker tracker;
+    std::vector<float> audio;
+    double played=0;
+    npr::Scene perform(double dt) {
+        if(handoff && !desk.changing()) desk.relieve((desk.resident()+1)%npr::breedCount);
+        if(song) {
+            // A stalled frame must not turn into a burst of synthesis.
+            audio.resize(size_t(std::clamp(dt,0.,.1)*48000));
+            for(auto& v:audio) {
+                double t=std::fmod(played+=1./48000,.5),hat=std::fmod(t,.25);
+                v=float(.4*std::sin(330*t)*std::exp(-12*t)+.05*std::sin(41000*hat)*std::exp(-60*hat));
+            }
+            tracker.push(audio.data(),audio.size());
+            desk.hear(tracker.music());
+        }
+        return desk.advance(dt);
+    }
+    double steadyFrom=-1;
+    unsigned calmFrames=0;
     static double cpuMs() {
         FILETIME created{},exited{},kernel{},user{};
         if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user)) return -1;
@@ -28,8 +52,13 @@ class Benchmark {
         return GetSystemPowerStatus(&power)?power.ACLineStatus:255;
     }
     int initialPower=255;
-public:
     npr::Study study;
+public:
+    // Quiet standby and unattended behavior share the listening desk of a
+    // user who has stopped typing. No input device is ever registered here.
+    static constexpr double settleMs=10000,steadyMs=60000;
+    npr::Scene advance(double dt) {return steady?perform(dt):study.advance(dt);}
+    bool calm() const {return steady && desk.calm();}
     std::wstring attempts;
     Benchmark()=default;
     Benchmark(const Benchmark&)=delete;
@@ -50,7 +79,11 @@ public:
     bool open(int argc,const wchar_t* const* argv,Preference& pref,int& percent) {
         if(argc<2) return true;
         probe=std::wstring(argv[1])==L"--probe";
-        if(!probe && std::wstring(argv[1])!=L"--baseline") return true;
+        const bool idle=std::wstring(argv[1])==L"--idle";
+        handoff=std::wstring(argv[1])==L"--handoff";
+        song=std::wstring(argv[1])==L"--music";
+        steady=idle || handoff || song || std::wstring(argv[1])==L"--autonomy";
+        if(!probe && !steady && std::wstring(argv[1])!=L"--baseline") return true;
         if(argc!=5) return false;
         const std::wstring mode=argv[2],size=argv[3];
         if(mode==L"auto") pref=Preference::Auto;
@@ -60,6 +93,11 @@ public:
         else return false;
         if(size!=L"40" && size!=L"100" && size!=L"140") return false;
         preference=pref;
+        if(steady) {
+            desk.setLive(true);
+            desk.configure({!idle && !handoff});
+            desk.setMusic(song);
+        }
         percent=_wtoi(argv[3]);
         file=CreateFileW(argv[4],GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(!active()) return false;
@@ -80,7 +118,8 @@ public:
         const wchar_t* result=preference==Preference::System?L"system":
             device.type==GPU::Unknown?L"unknown":device.type==target?L"match":L"fallback";
         line(std::wstring(L"initial_preference\t")+result);
-        if(!probe) line(L"round\tintervals\tp50_ms\tp95_ms\tp99_ms\tover_33.3_pct\tprocess_cpu_pct");
+        if(steady) line(L"seconds\tactive_intervals\tp50_ms\tp95_ms\tp99_ms\tover_33.3_pct\tcalm_frames\tprocess_cpu_pct");
+        else if(!probe) line(L"round\tintervals\tp50_ms\tp95_ms\tp99_ms\tover_33.3_pct\tprocess_cpu_pct");
     }
     void reconnected(const std::wstring& name,Adapter device,double now,double elapsed) {
         connected(name,device);
@@ -90,7 +129,29 @@ public:
         recovery.reconnected(now);
     }
     enum class Next { Continue, Retry, Done };
-    Next present(double now) {
+    static double load(double used,double elapsed) {
+        SYSTEM_INFO info{};
+        GetSystemInfo(&info);
+        return 100.*used/(elapsed*info.dwNumberOfProcessors);
+    }
+    // The interval after a calm frame is standby, not a missed frame.
+    Next present(double now,bool active=true) {
+        if(steady) {
+            if(steadyFrom<0) steadyFrom=now;
+            if(now-steadyFrom<settleMs) return Next::Continue;
+            auto& metrics=run.metrics;
+            if(cpu<0) {cpu=cpuMs();runFirst=now;metrics.start();}
+            metrics.record(now);
+            if(!active) {++calmFrames;metrics.pause();}
+            if(now-runFirst<steadyMs) return Next::Continue;
+            unsigned count=unsigned(metrics.intervals.size());
+            auto s=metrics.finish();
+            wchar_t row[256]{};
+            swprintf_s(row,L"%.1f\t%u\t%.3f\t%.3f\t%.3f\t%.4f\t%u\t%.3f",(now-runFirst)/1000,count,
+                       s.p50,s.p95,s.p99,s.slowPercent,calmFrames,load(cpuMs()-cpu,now-runFirst));
+            line(row);
+            return Next::Done;
+        }
         if(probe) {
             auto state=recovery.present(now);
             if(state==RecoveryProbe::Step::Running) return Next::Continue;
@@ -108,12 +169,10 @@ public:
         if(finished) {
             auto s=run.summary;
             double used=cpuMs();
-            SYSTEM_INFO info{};
-            GetSystemInfo(&info);
-            double load=cpu<0 || used<0?-1:100.*(used-cpu)/((now-runFirst)*info.dwNumberOfProcessors);
+            double share=cpu<0 || used<0?-1:load(used-cpu,now-runFirst);
             wchar_t row[256]{};
             swprintf_s(row,L"%d\t%u\t%.3f\t%.3f\t%.3f\t%.4f\t%.3f",run.completed,
-                       unsigned(run.metrics.intervals.size()),s.p50,s.p95,s.p99,s.slowPercent,load);
+                       unsigned(run.metrics.intervals.size()),s.p50,s.p95,s.p99,s.slowPercent,share);
             line(row);
             if(run.completed==Baseline::rounds) {
                 line(run.timingPassed?L"frame_timing\tpass":L"frame_timing\tmiss");

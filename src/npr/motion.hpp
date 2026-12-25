@@ -5,10 +5,6 @@
 namespace paw::npr {
 enum class Action { Sit, Lie, Crawl, Stand };
 enum class Segment { Hold, Transition, Stride, Brake };
-inline float ease(float x) {
-    x=std::clamp(x,0.f,1.f);
-    return x*x*(3-2*x);
-}
 inline Vec blend(Vec a,Vec b,float t) {return a+(b-a)*t;}
 
 struct TailJoint {
@@ -19,24 +15,43 @@ struct ToeControl {float curl=0,splay=0;};
 struct PawControl {
     float pitch=0,yaw=0,roll=0;
     float tuck=0; // Blend to the narrow workbench stance during this paw's first swing.
+    float presentPad=0; // High five: rotate the lifted sole towards the viewer.
+    float hang=0; // Hook the toes over a ledge, with the forearm coming up from below.
+    // Grooming turns a lifted paw to these axes instead of presenting the pad.
+    // The elbow points away from the line between the shoulder and the wrist.
+    float groom=0;
+    Vec back{0,1,0},toes{0,0,1},elbow{0,-1,0};
     float anchorYaw=0; // World-space stance correction, independent of wrist flexion.
     float support=0; // Height of the current contact surface.
     float travel=0;  // Clearance needed over neighbouring keys.
+    float inward=0;  // Allow one forepaw to reach a central key.
     float hock=0; // Hind only: angle between the femur and metatarsus.
+    float swivel=0; // Turns the elbow or stifle about the line from the socket to the paw.
     std::array<ToeControl,4> toe{};
 };
 struct Posture {
     float reach=0,hip=0,chest=0,head=0,shoulder=0,drive=0;
-    float lean=0,nod=0,balance=0;
+    float lean=0,nod=0,balance=0,hipShift=0;
     std::array<TailJoint,6> tail{};
     std::array<float,2> ears{};
     float attention=0;
-    float yaw=0,gazeX=0,gazeY=0;
+    float pupil=.70f; // See pupil.hpp. 0 is a slit, 1 is wide open.
+    float yaw=0,tilt=0,gazeX=0,gazeY=0;
     double distance=0;
     float phase=0,breath=0,blink=0;
     std::array<PawControl,4> articulation{};
     // Fore left/right, hind left/right, in the travelling turntable frame.
     std::array<Vec,4> paw={Vec{-21,12,67},{21,12,67},{-56,11,35},{56,11,35}};
+    float bodyRoll=0,fluff=0,jaw=0;
+    float tongue=0; // Length out of the mouth, 0 to 1.
+    float lick=0;   // -1 hangs down onto the fur, +1 flicks up at the end of a stroke.
+    // Flexion of the trunk (see spine.hpp). The bind profile sits upright.
+    float slouch=0; // Seated only. Lower the back into the hips.
+    float twist=0,bend=0,arch=0; // Turn, lean sideways and round the back, radians.
+    float squash=0; // Positive values shorten and widen the trunk.
+    float gather=0; // Prone only. Draw the chest back towards the hips.
+    float coil=0; // Prone only. Close the trunk into a ring on the left side.
+    Vec neck{0,0,0}; // Carry of the skull relative to the shoulders.
 };
 
 inline float clearance(const Posture& pose,int foot) {
@@ -66,7 +81,7 @@ class Animator {
         void move(Vec start,Vec goal,float seconds) {
             from=start;to=goal;elapsed=0;duration=seconds;
         }
-        Vec sample() {
+        Vec sample(float height=17) {
             elapsed+=float(step);
             if(elapsed>=duration) { duration=0; return to; }
             float t=elapsed/duration;
@@ -77,7 +92,7 @@ class Animator {
             float arch=4*t*(1-t);
             float span=std::sqrt(dot(to-from,to-from));
             float lift=arch*arch*(1.3f-.6f*t);
-            p.y+=lift*std::min(17.f,.34f*span);
+            p.y+=lift*std::min(height,.34f*span);
             float arc=std::abs(to.x)<=20?1.5f:5.f;
             p.x+=lift*std::copysign(std::min(arc,.08f*span),from.x);
             return p;
@@ -176,7 +191,13 @@ class Animator {
         float height=targetHeight();
         float extension=sit?0.f:1.f;
         float fold=sit?ramp(.09f,.58f):ramp(.10f,.52f);
-        p.reach=reach.follow(startReach+(extension-startReach)*fold,19);
+        // Lower the pelvis onto hind paws which have already stepped under it.
+        // A paw left behind would push the stifle into the floor.
+        float trailing=0;
+        if(sit || lie) for(int i=2;i<4;i++)
+            trailing=std::max(trailing,ease((landing(i,goal).z-p.paw[i].z-(sit?72:45))/75));
+        float extend=startReach+(extension-startReach)*fold;
+        p.reach=reach.follow(std::max(extend,.45f*trailing*startReach),19);
         p.chest=chest.follow(p.reach,22);
         p.head=head.follow(p.chest,14);
 
@@ -186,7 +207,7 @@ class Animator {
         float upper=sit?ramp(.12f,.52f):lie?ramp(.10f,.49f):ramp(.045f,.4f);
         float hips=startHip+(height-startHip)*pelvic;
         float shoulders=startShoulder+(height-startShoulder)*upper;
-        p.hip=hip.follow(std::min(p.reach,hips),21);
+        p.hip=hip.follow(std::min(p.reach,std::max(hips,trailing*std::min(startHip,.46f))),21);
         p.shoulder=shoulder.follow(std::min(p.reach,shoulders),21);
 
         float prepare=pulse(0,.12f,.29f);
@@ -308,7 +329,8 @@ class Animator {
             pos.z-=travel;
             if(f.duration>0) {
                 f.from.z-=travel;f.to.z-=travel;
-                pos=f.sample();
+                // A folded hind leg has little room to lift below a low pelvis.
+                pos=f.sample(i<2?17:5+12*ease((p.hip-.12f)/.34f));
                 continue;
             }
             Vec goalPaw=landing(i,goal);
@@ -320,10 +342,10 @@ class Animator {
                 }
             } else if(segment==Segment::Transition) {
                 // Replant one foot per pair at a time.
-                float delay=i<2?(sit?.22f:.07f):(sit?.04f:(crawl?.14f:.18f));
+                float delay=i<2?(sit?.22f:.07f):(sit?.04f:(goal==Action::Lie?.20f-.14f*startReach:crawl?.26f:.16f+.08f*startReach));
                 if(feet[i^1].duration>0 || elapsed<delay) continue;
                 auto d=pos-goalPaw;
-                float duration=i<2?.28f:(crawl?.37f:.40f);
+                float duration=i<2?.28f:(crawl?.37f:.34f);
                 if(dot(d,d)>.000001f) f.move(pos,goalPaw,duration);
             }
         }
@@ -385,6 +407,7 @@ public:
             for(auto k:{&TailJoint::unfold,&TailJoint::lift,&TailJoint::sweep,&TailJoint::curl})
                 p.tail[i].*k+=(current.tail[i].*k-p.tail[i].*k)*t;
         p.attention+=(current.attention-p.attention)*t;
+        p.pupil+=.28f*p.attention;
         for(int i=0;i<2;i++) p.ears[i]+=(current.ears[i]-p.ears[i])*t;
         p.phase+=std::remainder(current.phase-p.phase,1.f)*t;
         p.distance+=(current.distance-p.distance)*t;

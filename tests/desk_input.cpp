@@ -1,4 +1,5 @@
 #include "../src/npr/workbench.hpp"
+#include <cwchar>
 #include <cstdio>
 #include <stdexcept>
 
@@ -8,6 +9,7 @@ static void check(bool ok,const char* why) {
     if(!ok) throw std::runtime_error(why);
 }
 constexpr double dt=1./240;
+static KeyCue compactKey(unsigned scan,bool extended) {return Board::compact().find(scan,extended);}
 static Workbench idleDesk() {
     Workbench cat;
     cat.setLive(true);
@@ -55,6 +57,58 @@ static void typing(int hz) {
         if(f*2>5*hz) check(!down[0] && !down[1] && s.grip==0,"stale queue");
     }
     check(hits==16 && sounds==hits,"burst cadence or sound");
+    auto idle=cat.advance(0);
+    for(int i=0;i<2;i++) check(LegIK(idle.pose,i).sole.y==0,"hovering after burst");
+}
+static void namedKeys() {
+    bool covered[5][14]{};
+    for(unsigned scan=0;scan<256;scan++) for(bool extended:{false,true}) {
+        auto cue=compactKey(scan,extended);
+        if(!cue.legend) continue;
+        Key key=cue.key;
+        check(key.row>=0 && key.row<5 && key.col>=0 && key.col<deck[key.row].count,"bad deck mapping");
+        covered[key.row][key.col]=true;
+        auto cat=idleDesk();
+        cat.tap(cue);
+        int taps=0;
+        bool pressed=false;
+        for(int i=0;i<=DeskInput::length;i++) {
+            auto s=cat.advance(dt);
+            int hand=Bench::key(key).x>0;
+            auto press=s.bench.press[hand];
+            check(!s.bench.press[1-hand].legend,"wrong paw");
+            check(press.legend==(i<DeskInput::length?cue.legend:nullptr),"stale or missing legend");
+            LegIK leg(s.pose,hand);
+            check(!leg.limited,"unreachable named key");
+            if(press.drop>0) {
+                Vec d=leg.sole-(Bench::key(key)-Vec{0,press.drop,0});
+                check(dot(d,d)<1e-6f,"wrong named landing");
+                pressed|=press.drop>2.39f;
+            }
+            taps+=cat.takeSound()==DeskSound::Tap;
+        }
+        check(pressed && taps==1,"missing named contact");
+    }
+    for(int r=0;r<5;r++) for(int c=0;c<deck[r].count;c++)
+        check(covered[r][c],"unmapped cap");
+    for(int i=0;i<12;i++) {
+        auto cue=compactKey(i<10?59+i:87+i-10,false);
+        check(cue.key.row==0 && cue.key.col==i+1 && cue.legend[0]==L'F',"function key");
+    }
+    check(!compactKey(0xffff,false).legend && !compactKey(72,true).legend,"unknown key");
+    check(!std::wcscmp(compactKey(72,false).legend,L"Num 8"),"number pad");
+    auto cat=idleDesk();
+    for(int i=0;i<600;i++) {
+        if(i%8==0) cat.tap(compactKey((i/8)%2?7:8,false));
+        auto s=cat.advance(dt);
+        check(s.pose.paw[1].x-s.pose.paw[0].x>=33,"central paw collision");
+    }
+    cat.suppressTyping();
+    for(int i=0;i<100;i++) {
+        auto s=cat.advance(dt);
+        for(auto press:s.bench.press) check(!press.legend && press.key.row<0,"named stroke survived denial");
+        check(cat.takeSound()==DeskSound::Silent,"denied sound");
+    }
 }
 static void pointer() {
     for(unsigned button:{1u,2u,4u,8u,16u}) {
@@ -127,6 +181,23 @@ static void interruptions() {
         }
         check(hits==1 && rising,"pending tap survived call");
     }
+    for(int at:{1,31,63}) {
+        auto cat=idleDesk();
+        cat.tap(compactKey(30,false));
+        int hits=0;
+        for(int i=0;i<100;i++) {
+            if(i==at) {
+                cat.tap(compactKey(48,false));
+                cat.cancelPending();
+                cat.beckon({0,0});
+            }
+            auto s=cat.advance(dt);
+            check(!s.bench.press[0].legend,"stale named request");
+            check(bool(s.bench.press[1].legend)==(i<64),"ordinary interruption cut a named stroke");
+            hits+=cat.takeSound()==DeskSound::Tap;
+        }
+        check(hits==1,"named contact interrupted");
+    }
     for(int at:{1,50,100}) {
         auto cat=idleDesk();
         cat.mouse({40,20});
@@ -151,6 +222,7 @@ static void interruptions() {
 }
 int main() {
     for(int hz:{30,60,120,144,165,240}) typing(hz);
+    namedKeys();
     pointer();
     edges();
     interruptions();

@@ -1,0 +1,183 @@
+{
+  "full": {
+    "worker_sha256": "fbc823639e0479c69f8241284ad6718c20344f64ad5154dc532cd233072f142d",
+    "check_1": "blank packet OK",
+    "check_2": "blank packet OK",
+    "pointing_replay": "passed",
+    "external_trials_passed": [],
+    "offline_benchmark": [
+      {
+        "package": "A",
+        "worker_sha256": "fbc823639e0479c69f8241284ad6718c20344f64ad5154dc532cd233072f142d",
+        "dll_sha256": "78eaad9fd122d41ce81cfa629fc7abf30fba40603ca7ef4de8dcc7b1c7cb37bd",
+        "threads": 1,
+        "warmup_frames": 25,
+        "frames": 500,
+        "wall_ms": 29832.059,
+        "cpu_ms": 28546.875,
+        "working_set_bytes": 58101760,
+        "peak_working_set_bytes": 58101760,
+        "acquire": {
+          "n": 100,
+          "p50_ms": 88.8556,
+          "p95_ms": 92.064,
+          "p99_ms": 93.1917
+        },
+        "track": {
+          "n": 200,
+          "p50_ms": 39.0273,
+          "p95_ms": 40.9672,
+          "p99_ms": 43.1334
+        },
+        "lost": {
+          "n": 100,
+          "p50_ms": 39.0849,
+          "p95_ms": 40.6321,
+          "p99_ms": 41.6466
+        },
+        "miss": {
+          "n": 100,
+          "p50_ms": 49.9147,
+          "p95_ms": 52.2726,
+          "p99_ms": 54.6977
+        },
+        "cpu_ms_per_frame": 57.0938
+      },
+      {
+        "package": "A",
+        "worker_sha256": "fbc823639e0479c69f8241284ad6718c20344f64ad5154dc532cd233072f142d",
+        "dll_sha256": "78eaad9fd122d41ce81cfa629fc7abf30fba40603ca7ef4de8dcc7b1c7cb37bd",
+        "threads": 2,
+        "warmup_frames": 25,
+        "frames": 500,
+        "wall_ms": 23285.252,
+        "cpu_ms": 29781.25,
+        "working_set_bytes": 59301888,
+        "peak_working_set_bytes": 59301888,
+        "acquire": {
+          "n": 100,
+          "p50_ms": 62.951,
+          "p95_ms": 72.6947,
+          "p99_ms": 74.9414
+        },
+        "track": {
+          "n": 200,
+          "p50_ms": 30.0204,
+          "p95_ms": 36.1516,
+          "p99_ms": 37.4486
+        },
+        "lost": {
+          "n": 100,
+          "p50_ms": 30.2374,
+          "p95_ms": 36.4251,
+          "p99_ms": 38.1399
+        },
+        "miss": {
+          "n": 100,
+          "p50_ms": 32.7539,
+          "p95_ms": 41.8039,
+          "p99_ms": 44.8894
+        },
+        "cpu_ms_per_frame": 59.5625
+      }
+    ],
+    "dll_bytes": 15393280,
+    "dll_sha256": "78eaad9fd122d41ce81cfa629fc7abf30fba40603ca7ef4de8dcc7b1c7cb37bd",
+    "zip_bytes": 10603922,
+    "unpacked_bytes": 25159403,
+    "zip_sha256": "d6a15ccd93dbca3923051fb8d2ceb982b0cc5ae3660743e6423a99f06f5fd0d7"
+  },
+  "reduced": {
+    "worker_sha256": "fbc823639e0479c69f8241284ad6718c20344f64ad5154dc532cd233072f142d",
+    "check_1": "blank packet OK",
+    "check_2": "blank packet OK",
+    "pointing_replay": "passed",
+    "external_trials_passed": [],
+    "offline_benchmark": [
+      {
+        "package": "B",
+        "worker_sha256": "fbc823639e0479c69f8241284ad6718c20344f64ad5154dc532cd233072f142d",
+        "dll_sha256": "e0ac5a7aa632d1f68fd4597b8203b2bc6b101398f68651c059b24b5adbc4bf07",
+        "threads": 1,
+        "warmup_frames": 25,
+        "frames": 500,
+        "wall_ms": 30361.252,
+        "cpu_ms": 29250.0,
+        "working_set_bytes": 55238656,
+        "peak_working_set_bytes": 55238656,
+        "acquire": {
+          "n": 100,
+          "p50_ms": 88.1698,
+          "p95_ms": 90.7971,
+          "p99_ms": 92.293
+        },
+        "track": {
+          "n": 200,
+          "p50_ms": 38.7796,
+          "p95_ms": 40.1577,
+          "p99_ms": 41.1616
+        },
+        "lost": {
+          "n": 100,
+          "p50_ms": 38.7634,
+          "p95_ms": 40.4369,
+          "p99_ms": 41.8802
+        },
+        "miss": {
+          "n": 100,
+          "p50_ms": 49.6257,
+          "p95_ms": 50.9686,
+          "p99_ms": 51.664
+        },
+        "cpu_ms_per_frame": 58.5
+      },
+      {
+        "package": "B",
+        "worker_sha256": "fbc823639e0479c69f8241284ad6718c20344f64ad5154dc532cd233072f142d",
+        "dll_sha256": "e0ac5a7aa632d1f68fd4597b8203b2bc6b101398f68651c059b24b5adbc4bf07",
+        "threads": 2,
+        "warmup_frames": 25,
+        "frames": 500,
+        "wall_ms": 23607.536,
+        "cpu_ms": 29750.0,
+        "working_set_bytes": 56496128,
+        "peak_working_set_bytes": 56496128,
+        "acquire": {
+          "n": 100,
+          "p50_ms": 63.8894,
+          "p95_ms": 76.9256,
+          "p99_ms": 81.2369
+        },
+        "track": {
+          "n": 200,
+          "p50_ms": 30.6234,
+          "p95_ms": 37.6059,
+          "p99_ms": 39.8104
+        },
+        "lost": {
+          "n": 100,
+          "p50_ms": 31.0612,
+          "p95_ms": 36.9973,
+          "p99_ms": 38.4755
+        },
+        "miss": {
+          "n": 100,
+          "p50_ms": 32.6569,
+          "p95_ms": 40.1128,
+          "p99_ms": 42.9021
+        },
+        "cpu_ms_per_frame": 59.5
+      }
+    ],
+    "dll_bytes": 9418752,
+    "dll_sha256": "e0ac5a7aa632d1f68fd4597b8203b2bc6b101398f68651c059b24b5adbc4bf07",
+    "zip_bytes": 8611167,
+    "unpacked_bytes": 19184875,
+    "zip_sha256": "214dafc7d50f95dcbb8704a4ab3e2320b5e373ecf023edca9f7582b1b16aac3a"
+  },
+  "saved_bytes": {
+    "dll_bytes": 5974528,
+    "zip_bytes": 1992755,
+    "unpacked_bytes": 5974528
+  }
+}

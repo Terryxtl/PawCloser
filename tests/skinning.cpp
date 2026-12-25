@@ -99,7 +99,8 @@ static void contacts(const Mesh& mesh) {
         if(b.part==Part::Arm && b.side==0 && b.ring==4)
             range=std::max(range,std::abs(up[i].p.x-down[i].p.x));
     }
-    check(range>1 && range<1.2f,"pad compression missing or excessive");
+    // 7% of a half width of 20.
+    check(range>1 && range<1.5f,"pad compression missing or excessive");
 }
 
 static void response(const Mesh& mesh) {

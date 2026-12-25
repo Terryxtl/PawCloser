@@ -53,8 +53,9 @@ static void schedule() {
                 if(i==hz*18/10) check(s.grip==1,"no mouse");
                 if(i==hz*6) check(s.depart==1 && s.close==0,"approach");
                 if(i==hz*9) check(s.close==1,"ledge");
-                if(i==hz*13) check(std::cos(s.root.heading)<-.7f,"home");
-                if(i==hz*18) check(s.depart==0 && s.grip==0,"resume");
+                if(i==hz*23/2) check(!s.perched && std::cos(s.root.heading)<-.7f,"home");
+                // Long strides bring the cat back to the keys in eight and a half seconds.
+                if(i==hz*37/2) check(s.depart==0 && s.grip==0,"resume");
             }
         }
     }
@@ -66,23 +67,74 @@ static void framing() {
     float margin=100;
     for(int i=1;i<=1200;i++) {
         Scene scene=study.advance(1./60);
+        // A jump leaves through the bar, and only the front view follows it.
+        const bool jump=scene.perched || scene.root.origin.y<0;
+        if(Visit::unseen(scene,Visit::usual)) continue;
         // Vary the view without allocating a fresh mesh for each sample.
         for(float angle:{0.f,pi/4,pi/2,pi,1.5f*pi}) {
+            if(jump && angle) continue;
             View view=Stage::camera(angle,scene);
             stage.compose(view,scene,surface);
+            float bar=1000;
+            for(size_t j=stage.cat.vertices.size();jump && j<surface.size();j++)
+                if(stage.batch.vertices[j].v==Stage::Hold) bar=std::min(bar,view.project(surface[j].p).y);
             for(size_t j=0;j<stage.cat.vertices.size();j++) {
                 Vec p=view.project(surface[j].p);
+                if(p.y>bar) continue;
                 float d=std::min({p.x,400-p.x,p.y,340-p.y,p.z,View::depth-p.z});
                 check(d>12,"cat crossed the edge fade or depth limit");
                 margin=std::min(margin,d);
             }
         }
     }
-    std::printf("6000 views, smallest margin %.2f\n",margin);
+    std::printf("smallest margin %.2f\n",margin);
+}
+// The window keeps every column that is drawn, and little else at the desk.
+static void footprint() {
+    Stage stage;
+    Surface surface,guest;
+    auto run=[&](Workbench& desk,Footprint& print,int frames,bool layered=true) {
+        Extent held=Extent::whole();
+        for(int i=0;i<frames;i++) {
+            auto scene=desk.advance(1./60);
+            Shot shot;
+            if(layered && desk.away()) {shot.layer=Shot::Desk;shot.empty=true;}
+            View view=Stage::camera(0,scene,shot);
+            Shadows second(view,{});
+            auto shadows=stage.compose(view,scene,surface,&guest,&second,nullptr,nullptr,shot);
+            held=print.follow(stage.extent(view,scene,surface,guest,shadows,shot));
+            auto inside=[&](Vec p) {
+                float x=view.project(p).x;
+                return x<=0 || x>=Extent::full || (x>=held.left && x<=held.right);
+            };
+            if(!shot.empty) for(size_t j=0;j<stage.cat.vertices.size();j++) check(inside(surface[j].p),"cat cut off");
+            if(scene.guest.cat>=0) for(auto& v:guest) check(inside(v.p),"newcomer cut off");
+        }
+        return held;
+    };
+    Workbench desk;
+    Footprint print;
+    desk.setLive(true);
+    auto seated=run(desk,print,240);
+    std::printf("window keeps %.0f to %.0f\n",seated.left,seated.right);
+    check(seated.right-seated.left<=290,"wide at the desk");
+    desk.beckon({});
+    auto empty=run(desk,print,420);
+    check(desk.away() && empty.right-empty.left<=220,"wide without the cat");
+    desk.retreat();
+    run(desk,print,900);
+    check(!desk.away(),"not home");
+    desk.relieve(3);
+    auto pair=run(desk,print,240);
+    check(desk.changing() && pair.right-pair.left>seated.right-seated.left,"no room for two");
+    for(int i=0;i<30 && desk.changing();i++) run(desk,print,60);
+    auto after=run(desk,print,120);
+    check(after.right-after.left<=290,"did not narrow again");
 }
 int main() {
     intervals();
     recovery();
     schedule();
     framing();
+    footprint();
 }

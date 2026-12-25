@@ -8,6 +8,7 @@ namespace paw::npr {
 struct Shadows {
     struct Spot { float x,y,radius,opacity; };
     Spot spot[5];
+    Spot hook[2]={{0,0,1,0},{0,0,1,0}}; // under the paws that hold the taskbar
     Shadows(const View& view,const Posture& pose) {
         for(int i=0;i<4;i++) {
             Vec p=LegIK(pose,i).sole;

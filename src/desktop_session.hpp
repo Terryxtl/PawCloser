@@ -1,4 +1,5 @@
 #pragma once
+#include "desk_input.hpp"
 
 namespace paw {
 // Session notifications must outlive a full-screen pause. Unregister input
@@ -34,33 +35,56 @@ public:
     }
 };
 
-// One check authorizes at most one anonymous tap. No cached permission for
+// One check authorizes at most the original tap. No cached permission for
 // the next make event, even if a browser reuses its HWND across fields.
-enum class Verdict { Pending, Block, Allow };
+// Only Allow authorizes a tap. Distinguish a confirmed password property
+// from an unavailable, stale or otherwise inconclusive check.
+enum class Verdict { Pending, Block, Password, FocusChanged, ElementChanged, Expired, Allow };
 template<class Probe>
 class TapGuard {
     Probe probe;
-    bool waiting=false;
+    KeyCue pending{};
+    enum class State { Idle, Preparing, Checking };
+    State state=State::Idle;
 public:
     void cancel() {
-        if(waiting) probe.cancel();
-        waiting=false;
+        pending={};
+        if(state!=State::Idle) probe.cancel();
+        state=State::Idle;
     }
-    void request() {
-        if(!waiting) {
-            probe.begin();
-            waiting=true;
+    template<class... Args>
+    bool prepare(Args... args) {
+        if(state!=State::Idle || !probe.prepare(args...)) return false;
+        state=State::Preparing;
+        return true;
+    }
+    void reset() {
+        cancel();
+        probe.forget();
+    }
+    template<class... Args>
+    void request(KeyCue cue,Args... args) {
+        if(state==State::Checking) return;
+        cancel(); // A preparation can never stand in for a make event.
+        pending=cue;
+        probe.begin(args...);
+        state=State::Checking;
+    }
+    template<class Desk,class... Diagnostics>
+    Verdict poll(Desk& desk,Diagnostics*... diagnostics) {
+        if(state==State::Idle) return Verdict::Pending;
+        if(!desk.listening()) {cancel();return Verdict::Block;}
+        if(state==State::Preparing) {
+            if(probe.poll()!=Verdict::Pending) state=State::Idle;
+            return Verdict::Pending;
         }
-    }
-    template<class Desk>
-    void poll(Desk& desk) {
-        if(!waiting) return;
-        if(!desk.listening()) {cancel();return;}
-        auto result=probe.poll();
-        if(result==Verdict::Pending) return;
-        waiting=false;
-        if(result==Verdict::Allow) desk.tap();
+        auto result=probe.poll(diagnostics...);
+        if(result==Verdict::Pending) return result;
+        state=State::Idle;
+        if(result==Verdict::Allow) desk.tap(pending);
         else desk.suppressTyping();
+        pending={};
+        return result;
     }
 };
 } // namespace paw

@@ -61,6 +61,41 @@ static void report(bool probe,bool fallback) {
         verify(!has("leg\t"));
     }
 }
+// Standby frames keep their own count and never look like missed frames.
+static void steady(const wchar_t* mode,bool quiet) {
+    using namespace paw;
+    Preference pref=Preference::Auto;
+    int percent=0;
+    auto name="steady-"+std::to_string(GetCurrentProcessId())+".tsv";
+    std::wstring path(name.begin(),name.end());
+    const wchar_t* args[]={L"PawCloser.exe",mode,L"integrated",L"100",path.c_str()};
+    {
+        Benchmark test;
+        verify(test.open(5,args,pref,percent) && !test.calm());
+        test.connected(L"核显",{0,GPU::Integrated,false,1});
+        for(int i=0;i<60;i++) test.advance(1./60);
+        if(quiet) verify(test.calm());
+        double now=0;
+        auto next=Benchmark::Next::Continue;
+        for(int i=0;next==Benchmark::Next::Continue;i++) {
+            bool active=i%4!=0;
+            next=test.present(now,active);
+            now+=active?16:32;
+            verify(i<10000);
+        }
+        verify(next==Benchmark::Next::Done && now>=70000 && now<70100);
+    }
+    std::ifstream file(name,std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(file)),{});
+    file.close();
+    verify(DeleteFileW(path.c_str())!=0);
+    verify(text.find("\t16.000\t16.000\t16.000\t0.0000\t751\t")!=std::string::npos);
+    verify(text.find("frame_timing")==std::string::npos);
+}
 int main() {
+    steady(L"--idle",true);
+    steady(L"--autonomy",false);
+    steady(L"--handoff",false);
+    steady(L"--music",false);
     for(bool probe:{true,false}) for(bool fallback:{true,false}) report(probe,fallback);
 }

@@ -34,13 +34,25 @@ struct Tracker {
 struct Swing {double lift,land;};
 inline constexpr Swing hindStep{0,.62},foreStep{.44,.98};
 
+// Fold the wrist early, then skim forward and settle over a longer arc.
+// Horizontal travel stays on the contact clock in both workbenches.
+inline double pawLift(double t) {
+    double u=ramp(t+.42*t*(1-t),0,1);
+    return 4*u*(1-u);
+}
+
 // A paw stays at its last footprint between swings. The same continuous
 // route clock drives travel and the support transfer before a pivot.
 struct Footprint {
     Point at;
     double load;
     void walk(double beat,Swing swing,Point target,double height) {
-        step(beat,swing.lift,swing.land,target,height);
+        if(beat<=swing.lift) return;
+        double t=std::min(1.,(beat-swing.lift)/(swing.land-swing.lift));
+        double air=pawLift(t);
+        at=mix(at,target,ramp(t,0,1));
+        at.y-=height*air;
+        load=1-air;
     }
     void step(double t,double start,double end,Point target,double height,double pressure=1) {
         if(t<=start) return;
@@ -79,7 +91,7 @@ class Motion {
     double atEdge=0,pivot=0;
     Spring tapping{1,0},attention,lift,lean,whisker,tail[5];
     Pose prev,current;
-    bool typing=true;
+    bool typing=true,tracking=false;
     double beat=0;
     struct Stroke {
         Point hand;
@@ -192,7 +204,7 @@ class Motion {
         bool called=hold>0;
         travel(called);
         auto& p=current;
-        double focus=attention.follow(called?1:0,21,dt);
+        double focus=attention.follow(called || tracking?1:0,21,dt);
         double look=lift.follow(ramp(phase,.18,.65),14,dt);
         double route=phase-.05; // brief delay after the ears react
         double run=ramp(route,1.08,2.47);
@@ -231,11 +243,16 @@ class Motion {
         // Let the hips shift first, followed by the shoulders. Keep
         // the head steady as the weight rolls onto the next support.
         double wave=std::sin(3.141592653589793*stride)*(1-2*p.away);
-        double sway=shiftShoulders.follow(4.6*wave,18,dt);
-        double hips=shiftHips.follow(2.7*wave,30,dt);
+        bool stepping=stride>0 && stride<3 && (pivot==0 || pivot==1);
+        double fore=stepping?p.foreLoad[1]-p.foreLoad[0]:0;
+        double hind=stepping?p.hindLoad[1]-p.hindLoad[0]:0;
+        double sway=shiftShoulders.follow(3.7*wave+2*fore,18,dt);
+        double hips=shiftHips.follow(2.4*wave+1.8*hind,30,dt);
         double settle=wave*wave;
-        Point shoulder{200+35*side+sway,178+39*progress-1.75*settle-30*p.away};
-        p.spine=Point{-78*side+hips-sway,-29+59*p.away+1.2*settle}*low;
+        double lift=2.8*std::abs(fore);
+        Point shoulder{200+35*side+sway,178+39*progress-lift-30*p.away};
+        p.spine=Point{-78*side+hips-sway,-29+59*p.away+lift-2.4*std::abs(hind)}*low;
+        p.tilt+=.008*sway*low;
         atEdge=called && route>2.46 ? atEdge+dt : 0;
         double sniff=ramp(atEdge,.08,.55)*(1-ramp(atEdge,.72,1.38));
         double inspect=ramp(atEdge,1.4,2.2)*(.36+.31*h.y);
@@ -244,7 +261,7 @@ class Motion {
         p.chest=mix(upright,shoulder,low);
         p.chest.y+=1.3*p.breath;
         Point raised{x+2*weight,111+32*run+22*p.probe+std::abs(p.tilt)*(57+35*run)+2.6*dip};
-        Point forward{shoulder.x+29*side-.65*sway,shoulder.y-45+7*side+1.25*settle};
+        Point forward{shoulder.x+29*side-.65*sway,shoulder.y-45+7*side+.75*lift+.85*settle};
         p.head=mix(raised,forward,low)+Point{h.x*6*(1-p.away),1.25*p.breath+h.y*2.6};
         double signal=std::sin(time*2.42)*10+std::sin(time*4.13)*3+(run-prev.near)*7/dt+weight*3-1.6*hips;
         for(int i=0;i<5;i++) {
@@ -261,11 +278,13 @@ public:
     void aim(Point cursor) {
         target={std::clamp(cursor.x,-1.,1.),std::clamp(cursor.y,-1.,1.)};
     }
+    void track(bool active) {tracking=active;}
     void beckon(Point cursor,double duration=6.) { aim(cursor); hold=duration; }
     void retreat() { hold=0; }
     void setTyping(bool on) { typing=on; }
     void resume() { retreat();carry=0;prev=current; }
     bool approaching() const {return hold>0;}
+    double focus() const {return attention.x;}
     const Pose& state() const { return current; }
     Pose advance(double elapsed) {
         carry+=std::clamp(elapsed,0.,.1);

@@ -10,6 +10,6 @@ struct BenchView {
 };
 inline constexpr BenchView views[]={
     {3,0,"keys"}, {110,0,"mouse"}, {343,pi/2,"profile"}, {549,0,"ledge"},
-    {675,0,"pivot"}, {788,0,"return"}, {1040,0,"seated"}
+    {722,0,"return"}, {808,0,"pivot"}, {1058,0,"seated"}
 };
 } // namespace paw::npr

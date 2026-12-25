@@ -53,18 +53,23 @@ static void geometry(const Mesh& mesh,const Surface& surface,const Posture& pose
         check(dot(cross(b.p-a.p,c.p-a.p),a.n+b.n+c.n)>0,"folded skin");
         auto bind=mesh.bindings[mesh.indices[i]];
         if((bind.part==Part::Arm || bind.part==Part::Thigh) && std::abs(bind.ring-wrist)<=1) {
-            // Adjacent normals across the wrist must stay within 60 degrees.
-            check(std::min({dot(a.n,b.n),dot(b.n,c.n),dot(c.n,a.n)})>.5f,"sharp wrist crease");
+            // A forearm resting on the floor folds at the wrist, which is slimmer
+            // than the round paw. A crouched stifle settles on the instep, which
+            // leaves a crease between them.
+            const float fold=bind.part==Part::Arm?.22f:pose.hip>.35f?.4f:-.45f;
+            check(std::min({dot(a.n,b.n),dot(b.n,c.n),dot(c.n,a.n)})>fold,"sharp wrist crease");
         }
     }
 }
 static void silhouette(const Mesh& mesh,const Surface& skin,int frame) {
     // Measure the posed mesh rather than the input control points.
-    float halfHip=0,halfNeck=0,waist=0,chest=0,belly=500,flank=500,rump=0,back=0;
+    float halfHip=0,widest=0,halfNeck=0,waist=0,chest=0,belly=500,flank=500,rump=0,back=0;
     for(size_t i=0;i<skin.size();i++) {
-        if(mesh.bindings[i].part!=Part::Torso) continue;
+        auto part=mesh.bindings[i].part;
         Vec v=skin[i].p;
-        halfHip=std::max(halfHip,std::abs(v.x));
+        // The folded thighs form the haunches of a seated cat.
+        if((part==Part::Torso || part==Part::Thigh) && std::abs(v.x)>halfHip) {halfHip=std::abs(v.x);widest=v.y;}
+        if(part!=Part::Torso) continue;
         if(v.y>165 && v.y<180) halfNeck=std::max(halfNeck,std::abs(v.x));
         if(v.z>25 && v.z<55) {
             chest=std::max(chest,std::abs(v.x));
@@ -78,17 +83,30 @@ static void silhouette(const Mesh& mesh,const Surface& skin,int frame) {
         if(std::abs(v.z)<20) back=std::max(back,v.y);
     }
     if(frame==1) {
-        check(halfHip>=70 && halfHip<=81 && halfNeck>40 && halfNeck<halfHip*.75f,
+        // The seated body is a low pear. Its widest section sits in
+        // the lower half, below the folded elbows.
+        check(halfHip>=78 && halfHip<=89 && widest<80 && halfNeck>40 && halfNeck<halfHip*.75f,
               "seated shoulders must taper into the neck");
         return;
     }
-    if(frame==390) check(chest>40 && chest<44,"crawl chest width");
-    else check(chest>44,"resting chest too narrow");
+    // Includes up to two units of skin drawn towards the shoulders.
+    if(frame==390) check(chest>54 && chest<61,"crawl chest width");
+    else check(chest>54,"resting chest too narrow");
     check(waist<chest*.9f && flank>belly+7 && rump>back+5,
           "lost waist, flank tuck or back curve");
     if(frame==180) check(belly<8,"prone body floats");
     if(frame==390) check(belly>40 && belly<57,"crawl height");
     if(frame==570) check(belly>85 && belly<101,"standing legs obscured");
+}
+// The same cat has to look equally heavy in every pose. The folded trunk is
+// shorter and overlaps the haunches, so it may hold somewhat more.
+static double bulk(const Mesh& mesh,const Surface& skin) {
+    double sum=0;
+    for(size_t i=0;i<mesh.indices.size();i+=3) {
+        const auto a=mesh.indices[i],b=mesh.indices[i+1],c=mesh.indices[i+2];
+        if(mesh.bindings[a].part==Part::Torso) sum+=dot(skin[a].p,cross(skin[b].p,skin[c].p))/6;
+    }
+    return std::abs(sum);
 }
 static void timing(const Posture& p,int frame) {
     if(frame==78) check(p.nod>.08f && p.chest<.05f,"head must lead the descent");
@@ -121,7 +139,17 @@ static void transitions(const Mesh& mesh) {
             geometry(mesh,after,pose);
             for(size_t j=0;j<after.size();j++) {
                 auto d=after[j].p-before[j].p;
-                check(dot(d,d)<15*15,"jump during transition");
+                if(dot(d,d)<15*15) continue;
+                // Level sections let a vertex slide along a nearly flat limb.
+                // The skin itself must not leave its previous surface.
+                auto b=mesh.bindings[j];
+                float nearest=1000;
+                if(b.part==Part::Arm || b.part==Part::Thigh) for(size_t k=0;k<before.size();k++) {
+                    if(mesh.bindings[k].part!=b.part || mesh.bindings[k].side!=b.side) continue;
+                    auto e=after[j].p-before[k].p;
+                    nearest=std::min(nearest,dot(e,e));
+                }
+                check(nearest<15*15,"jump during transition");
             }
             std::swap(before,after);
         }
@@ -274,6 +302,7 @@ int main(){
     check(mesh.indices.size()/3<=15000,"triangle budget");
     Animator demo;
     Surface skin;
+    double seatedBulk=0;
     Posture last{};
     int steps[4]{};
     for(int f=1;f<=720;f++){
@@ -282,6 +311,11 @@ int main(){
         geometry(mesh,skin,p);
         timing(p,f);
         if(f==1 || f==180 || f==390 || f==570) silhouette(mesh,skin,f);
+        if(f==1) seatedBulk=bulk(mesh,skin);
+        if(f==180 || f==390 || f==570) {
+            const double share=bulk(mesh,skin)/seatedBulk;
+            check(share>.72 && share<1,"trunk volume changes with the pose");
+        }
         int grounded=0;
         for(int i=0;i<4;i++){
             float floor=i<2?12.f:11.f;

@@ -34,8 +34,36 @@ struct DeskMix {
         default: return hit(tau*840*t,.42,280*t);
         }
     }
-    static Clip make(int voice,unsigned level) {
-        Clip data{};
+    // Voices from here on are calls. Pitch in Hz times two, plus one for the
+    // short answer of the cat that leaves.
+    static constexpr int callVoice=16;
+    static constexpr int callId(double pitch,bool answer) {return callVoice+2*int(pitch)+int(answer);}
+    static double call(int id,double t,double length) {
+        const bool answer=id&1;
+        const double base=(id>>1)*(answer?.82:1.),u=t/length;
+        auto swell=[](double x) {x=std::max(0.,std::min(1.,x));return x*x*(3-2*x);};
+        // Integrate the glide in closed form to keep the harmonics clean.
+        // A meow rises and falls, an answer only climbs a little.
+        constexpr double pi=3.14159265358979;
+        double turns=answer?base*(t+.16*length*u*u):
+                            base*(t*.92+.30*length*(1-std::cos(pi*u))/pi*(1-.35*u));
+        double pulse=answer?.62+.38*std::sin(2*pi*27*t):1+.03*std::sin(2*pi*6.5*t);
+        // The mouth opens and closes, moving both resonances with it.
+        double open=answer?.35+.25*u:swell(u/.38)*(1-.75*swell((u-.45)/.55));
+        double first=420+620*open,second=1250+1150*open,sum=0;
+        // sin(kx) by recurrence. One call must not cost a visible frame.
+        double x=2*pi*turns,wave=std::sin(x),before=0,twice=2*std::cos(x);
+        for(int k=1;k<=12 && base*k<7000;k++) {
+            double f=base*k,now=wave;
+            wave=twice*wave-before;before=now;
+            auto crest=[&](double centre,double width) {double d=(f-centre)/width;return 1/(1+d*d);};
+            sum+=(crest(first,210)+.55*crest(second,330)+.05)*now/std::sqrt(double(k));
+        }
+        return .95*pulse*sum*swell(u/.12)*swell((1-u)/.34);
+    }
+    template<int samples=800>
+    static std::array<char,44+samples*2> make(int voice,unsigned level) {
+        std::array<char,44+samples*2> data{};
         std::memcpy(data.data(),"RIFF....WAVEfmt ",16);
         auto put=[&](int pos,unsigned value,int bytes) {
             for(int i=0;i<bytes;i++) data[pos+i]=char((value>>(8*i))&255);
@@ -45,8 +73,16 @@ struct DeskMix {
         put(24,16000,4); put(28,32000,4); put(32,2,2); put(34,16,2);
         std::memcpy(data.data()+36,"data",4);
         put(40,unsigned(data.size()-44),4);
-        for(int i=0;i<800;i++)
-            put(44+2*i,unsigned(int(1550*level*sample(voice,i))),2);
+        for(int i=0;i<samples;i++) {
+            double signal;
+            if(voice==5) {
+                double t=6.28318530718*i/16000.;
+                double pulse=.65+.35*std::sin(24*t);
+                signal=pulse*std::sin(t*.5)*(.62*std::sin(96*t)+.28*std::sin(144*t));
+            } else if(voice>=callVoice) signal=call(voice-callVoice,i/16000.,samples/16000.);
+            else signal=sample(voice,i);
+            put(44+2*i,unsigned(int(1550*level*signal)),2);
+        }
         return data;
     }
     const Clip* clip(DeskSound sound,bool preview,bool quiet) const {

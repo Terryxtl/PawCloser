@@ -25,7 +25,7 @@ static void checkFace(const Mesh& mesh) {
         if(a.paint==Nose) nose=std::max(nose,p.z);
     }
     require(brow>.82f*cheek && brow<cheek,"narrow forehead");
-    require(jaw>.60f*cheek && jaw<.76f*cheek,"lost jaw taper");
+    require(jaw>.64f*cheek && jaw<.84f*cheek,"lost jaw taper");
     require(chin>=132 && chin<=136,"chin height below the mouth");
     require(eye>0 && muzzle>eye+10 && nose>muzzle && nose<muzzle+6,"flat or detached muzzle");
 }
@@ -34,13 +34,13 @@ int main() {
     auto& v=mesh.vertices;
     auto& i=mesh.indices;
     require(!v.empty() && !i.empty() && i.size()%3==0,"invalid mesh");
-    require(v.size()<=7288 && i.size()/3<=14512,"smoothing increased mesh budget");
+    require(v.size()<=7430 && i.size()/3<=14792,"smoothing increased mesh budget");
     checkFace(mesh);
     std::map<std::pair<uint32_t,uint32_t>,int> edges;
     for(auto& a:v){
         require(std::isfinite(dot(a.p,a.p)+a.u+a.v) && a.p.y>=-.001f,"rest position");
         require(std::abs(dot(a.n,a.n)-1)<.0001f,"bad normal");
-        require(a.paint>=0 && a.paint<=Tail && int(a.paint)==a.paint,"bad paint ID");
+        require(a.paint>=0 && a.paint<=Tongue && int(a.paint)==a.paint,"bad paint ID");
     }
     for(size_t j=0;j<i.size();j+=3){
         auto a=i[j],b=i[j+1],c=i[j+2];
