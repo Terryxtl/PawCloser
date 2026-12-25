@@ -1,6 +1,5 @@
 // Shared by the D3D11 pass and the offline C++ reference rasterizer.
 // Colours are authored in display space for the UNORM composition surface.
-float sq(float a) { return a*a; }
 float spotAlpha(float dx,float dy,float radius,float opacity) {
     float falloff=max(0.f,1.f-sq(dx/radius)-sq(dy/(3.f+.12f*radius)));
     return opacity*sq(falloff);
@@ -36,94 +35,8 @@ float3 awayFromGreen(float3 c) {
 float floorFade(float y) {
     return 1.f-smoothstep(333.f,337.f,y);
 }
-float band(float d,float width) {
-    return 1.f-smoothstep(width-1.1f,width+1.1f,abs(d));
-}
-float blob(float3 p,float3 c,float3 r,float edge) {
-    float d=sq((p.x-c.x)/r.x)+sq((p.y-c.y)/r.y)+sq((p.z-c.z)/r.z);
-    return 1.f-smoothstep(.92f,1.08f,d+edge);
-}
-// Brow lines rising over the crown, and two whisker lines behind each eye.
-float browMarks(float3 p) {
-    float d=abs(p.x),h=p.y-224.f;
-    float crown=max(band(d-9.f-.10f*h,2.6f),band(d-23.f-.30f*h,3.f))*smoothstep(0.f,7.f,h);
-    crown=max(crown,band(d,2.2f)*smoothstep(12.f,20.f,h));
-    float side=max(band(p.y-194.f+.20f*(d-70.f),2.4f),band(p.y-174.f+.42f*(d-66.f),2.4f));
-    return max(crown,side*smoothstep(71.f,76.f,d));
-}
-// Broken rings on a staggered grid, or the warm centre inside each ring.
-float rosette(float a,float b,float cell,float centre) {
-    float row=floor(b/cell);
-    float shifted=a/cell+.5f*(row-2.f*floor(row*.5f));
-    float column=floor(shifted);
-    float dx=shifted-column-.5f+.10f*sin(column*2.7f+row*5.1f);
-    float dy=b/cell-row-.5f+.10f*sin(column*4.3f-row*1.9f);
-    float r=sqrt(sq(dx)+1.35f*sq(dy))+.035f*sin(3.f*(dx-dy)/(.08f+abs(dx)+abs(dy))+column);
-    if(centre>.5f) return 1.f-smoothstep(.17f,.23f,r);
-    float gap=smoothstep(.10f,.20f,dx*sin(row*3.1f+column)+dy*sin(column*2.3f));
-    return smoothstep(.17f,.22f,r)*(1.f-smoothstep(.33f,.39f,r))*(1.f-.85f*gap);
-}
-// The coat before any white is laid over it. All markings are evaluated in
-// rest space, so bending a limb or turning the head never slides them. Stripes
-// thin out where a limb joins the trunk, as the two sets of lines do not meet.
-float3 pelt(float3 p,float u,float v,int region,float seam,Fur fur) {
-    int pattern=(int)fur.pattern;
-    if(pattern==Solid) return fur.base;
-    bool leg=region==Foreleg || region==Hindleg;
-    float wobble=.16f*sin(.21f*p.x+.13f*p.y)+.13f*sin(.31f*p.y-.17f*p.z);
-    if(pattern==Points) {
-        float amount=0.f;
-        if(region==Head) {
-            float d=sq(p.x/60.f)+sq((p.y-174.f)/50.f);
-            amount=(1.f-smoothstep(.35f,1.45f,d))*smoothstep(10.f,60.f,p.z);
-        } else if(region==Ear) amount=1.f;
-        else if(leg) amount=1.f-smoothstep(28.f,100.f,p.y);
-        else if(region==Tail) amount=smoothstep(.02f,.30f,u);
-        else if(region==Bib) amount=.16f*(1.f-smoothstep(-.6f,.5f,v));
-        return lerp(fur.base,fur.mark,amount*fur.strength);
-    }
-    if(pattern==Patched) {
-        // Authored patches. A calico must not look like a mirrored mask.
-        float black=max(blob(p,float3(58.f,262.f,0.f),float3(46.f,56.f,74.f),wobble),
-                        blob(p,float3(66.f,70.f,-24.f),float3(58.f,50.f,62.f),wobble));
-        float ginger=max(blob(p,float3(-56.f,250.f,8.f),float3(50.f,58.f,82.f),wobble),
-                         max(blob(p,float3(-66.f,118.f,-22.f),float3(56.f,46.f,58.f),wobble),
-                             blob(p,float3(34.f,158.f,-46.f),float3(48.f,34.f,44.f),wobble)));
-        if(region==Tail) {
-            black=smoothstep(.06f,.09f,u)*(1.f-smoothstep(.36f,.39f,u+.02f*v));
-            ginger=smoothstep(.36f,.39f,u+.02f*v)*(1.f-smoothstep(.70f,.73f,u-.02f*v));
-        }
-        return lerp(lerp(fur.base,fur.patches,ginger),fur.mark,black);
-    }
-    float mark=0.f,centre=0.f;
-    if(region==Head) mark=browMarks(p);
-    else if(region==Ear) mark=.55f*smoothstep(262.f,285.f,p.y);
-    else if(region==Tail) mark=max(smoothstep(-.10f,.28f,sin(46.f*u+.5f*v)-.35f),smoothstep(.86f,.90f,u));
-    else if(leg) {
-        float rings=sin(.235f*p.y+.7f*u+1.1f);
-        mark=smoothstep(.30f,.62f,rings)*smoothstep(26.f,40.f,p.y)*(1.f-.55f*smoothstep(.55f,.9f,v));
-        if(pattern==Rosettes && p.y>58.f) {
-            mark=rosette(26.f*atan2(u,v),p.y,15.f,0.f);
-            centre=rosette(26.f*atan2(u,v),p.y,15.f,1.f);
-        }
-    } else if(region==Bib) {
-        float back=1.f-smoothstep(.30f,.74f,v);
-        if(pattern==Rosettes) {
-            float around=62.f*atan2(u,v);
-            mark=back*rosette(around,p.y,19.f,0.f);
-            centre=back*rosette(around,p.y,19.f,1.f);
-        } else {
-            // Mackerel lines leave a dark spine and thin out towards the belly.
-            float lines=sin(.29f*p.y+1.7f*sin(2.2f*abs(u))+.8f*sin(5.f*u));
-            mark=back*smoothstep(.12f+.3f*v,.50f+.3f*v,lines);
-            mark=max(mark,1.f-smoothstep(.10f,.20f,abs(u)+max(0.f,v+.4f)*4.f));
-        }
-    }
-    float fade=1.f-smoothstep(.30f,.85f,seam);
-    return lerp(lerp(fur.base,fur.patches,centre*fade),fur.mark,mark*fur.strength*fade);
-}
 float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float blink,float focus,
-            float pupilSize,float gazeX,float gazeY,float jaw,float seam,Fur fur) {
+            float pupilSize,float gazeX,float gazeY,float4 lids,float spark,float jaw,float seam,Fur fur) {
     if(region==Prop) {
         float sun=dot(n,float3(-.393f,.703f,.593f));
         return p*(.72f+.27f*smoothstep(-.3f,.65f,sun));
@@ -200,27 +113,36 @@ float3 coat(float3 p,float3 n,float u,float v,int region,float floorHeight,float
         // Briefly look up at the request. Keep the rim and lids fixed.
         // A wide pupil has less room to move before it meets the rim.
         float room=1.f-.35f*pupilSize;
-        float dx=(p.x<0.f?-1.f:1.f)*.40f*room*gazeX;
-        float dy=-.27f*room*gazeY;
+        float dx=(p.x<0.f?-1.f:1.f)*.44f*room*gazeX-.23f*lids.w;
+        float dy=-.31f*room*gazeY;
         // The slit opens sideways. Its height hardly changes.
         float pupil=sq((u+.09f-dx)/(.13f+.67f*pupilSize))+sq((v-.01f-.10f*focus-dy)/(.74f+.08f*pupilSize));
         float3 iris=lerp(lerp(ink,gold,smoothstep(.92f,1.f,pupil)),ink,
                          smoothstep(.79f,.89f,r+.08f*v));
         float glint=sq(u+.27f-.7f*dx)+sq(v-.38f-.7f*dy-.06f*focus);
         float fleck=sq(u-.22f-.7f*dx)+sq(v+.38f-.7f*dy-.06f*focus);
-        float3 eye=lerp(iris,float3(1.f,.985f,.873f),1.f-smoothstep(.034f,.050f,glint));
-        eye=lerp(eye,float3(1.f,.83f,.54f),.70f*(1.f-smoothstep(.007f,.014f,fleck)));
+        float3 eye=lerp(iris,float3(1.f,.985f,.873f),1.f-smoothstep(.034f+.026f*spark,.050f+.030f*spark,glint));
+        eye=lerp(eye,float3(1.f,.83f,.54f),.70f*(1.f-smoothstep(.007f+.018f*spark,.014f+.022f*spark,fleck)));
+        // Excitement and tears add a third light.
+        float tear=sq(u-.30f-.7f*dx)+sq(v-.20f-.7f*dy);
+        eye=lerp(eye,float3(1.f,.985f,.873f),.85f*smoothstep(.15f,.6f,spark)*(1.f-smoothstep(.006f,.013f,tear)));
         // The upper lid does most of the travel. It keeps a soft arch until
         // the lashes meet, so a sleepy eye never slants into a frown.
-        float lash=.30f*sq(u)-.27f;
+        // A smile pushes the lower lid up, and shut eyes then arch upwards.
+        float wide=lids.x,smile=min(1.f,max(0.f,lids.y));
+        float shut=min(1.f,max(0.f,blink));
+        shut=shut+(1.f-shut)*min(1.f,max(0.f,(p.x<0.f?-1.f:1.f)*lids.z));
+        float lash=(.30f*sq(u)-.27f)*(1.f-smile)+(.10f-.62f*sq(u))*smile;
         // At rest the upper lid just covers the top of the iris.
-        float awake=.98f-.26f*sq(u);
-        float upper=awake+(lash-awake)*blink-2.8f*blink*(1.f-blink)*sq(u);
-        float lower=-1.60f+(lash+1.60f)*blink*blink-.9f*blink*(1.f-blink)*sq(u);
+        // It follows the gaze, down more than up.
+        float awake=.98f-.26f*sq(u)-.17f*max(0.f,gazeY)+.07f*max(0.f,-gazeY)+(wide>0.f?.16f:.62f)*wide;
+        float upper=awake+(lash-awake)*shut-2.8f*shut*(1.f-shut)*sq(u);
+        float rest=-1.60f+(1.26f-.50f*sq(u))*smile*(2.f-smile);
+        float lower=rest+(lash-rest)*shut*shut-.9f*shut*(1.f-shut)*sq(u);
         float open=min(upper-v,v-lower);
         // Open lids sit a little lower, and the lashes move with them.
-        float lidLine=1.f-smoothstep(.045f,.12f,abs(open-.08f*(1.f-blink)));
-        float cover=1.f-smoothstep(-.02f,.08f,open-.10f*(1.f-blink));
+        float lidLine=1.f-smoothstep(.045f,.12f,abs(open-.08f*(1.f-shut)));
+        float cover=1.f-smoothstep(-.02f,.08f,open-.10f*(1.f-shut));
         return lerp(eye,lerp(sable,ink,lidLine),cover);
     } else if(leg){
         float sock=p.y-fur.sock-2.8f*v-1.2f*sin(5.f*u+v)+2.6f*lock;

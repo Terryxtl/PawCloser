@@ -9,6 +9,9 @@ inline Vec blend(Vec a,Vec b,float t) {return a+(b-a)*t;}
 
 struct TailJoint {
     float unfold=0,lift=0,sweep=0,curl=0;
+    // Carriage, weights that add up to 1 at most. All zero is the bind pose with
+    // the end standing up beside the cat. A walking tail only knows down.
+    float down=0,up=0,wrap=0;
 };
 // Radians in the paw frame. Toes run from -X to +X on both feet.
 struct ToeControl {float curl=0,splay=0;};
@@ -25,9 +28,19 @@ struct PawControl {
     float support=0; // Height of the current contact surface.
     float travel=0;  // Clearance needed over neighbouring keys.
     float inward=0;  // Allow one forepaw to reach a central key.
+    float slack=0; // Fore only: drop the shoulder so that a seated reach bends at the elbow.
     float hock=0; // Hind only: angle between the femur and metatarsus.
     float swivel=0; // Turns the elbow or stifle about the line from the socket to the paw.
     std::array<ToeControl,4> toe{};
+};
+// Expression of the eyes on top of blink, pupil and gaze. All zero is the
+// plain open eye.
+struct EyeShape {
+    float wide=0;  // + lifts the upper lids, - lowers them flat over the iris
+    float smile=0; // the lower lids push up, and shut eyes arch the other way
+    float wink=0;  // closes one eye further, + the one at +X
+    float cross=0; // both pupils turn towards the nose
+    float spark=0; // larger lights
 };
 struct Posture {
     float reach=0,hip=0,chest=0,head=0,shoulder=0,drive=0;
@@ -39,6 +52,7 @@ struct Posture {
     float yaw=0,tilt=0,gazeX=0,gazeY=0;
     double distance=0;
     float phase=0,breath=0,blink=0;
+    EyeShape eyes;
     std::array<PawControl,4> articulation{};
     // Fore left/right, hind left/right, in the travelling turntable frame.
     std::array<Vec,4> paw={Vec{-21,12,67},{21,12,67},{-56,11,35},{56,11,35}};

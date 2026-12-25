@@ -67,8 +67,8 @@ static void displays() {
     // The first visit keeps the usual gap to the taskbar at every scaling.
     for(auto& s:all) for(int percent:{40,100,140}) {
         auto spot=perch.settle(s,percent);
-        check(s.work.right-spot.right==20*s.dpi/96 && s.work.bottom-spot.bottom==12*s.dpi/96,"default corner");
-        check(spot.width()==4*percent*s.dpi/96 && std::abs(spot.height()-3.4*percent*s.dpi/96)<=.5,"scaled size");
+        check(s.work.right-(spot.right-Perch::spare(spot.width()))==20*s.dpi/96 && s.work.bottom-spot.bottom==12*s.dpi/96,"default corner");
+        check(std::abs(spot.width()-3.4*percent*s.dpi/96)<=.5 && std::abs(spot.height()-2.89*percent*s.dpi/96)<=.5,"scaled size");
     }
     // Every display remembers its own spot, to the pixel after a round trip.
     auto at=[&](const Screen& s,int x,int y) {
@@ -104,6 +104,26 @@ static void displays() {
         p.keep(s,lost);
         check(p.valid(),"range of a spot");
         for(int percent:{40,140}) check(inside(p.settle(s,percent),s.full),"lost window");
+    }
+    // Pushed against the right edge, the desk touches it at every size.
+    for(auto& s:all) {
+        Perch p;
+        p.keep(s,at(s,s.full.right-60,s.full.top+300));
+        for(int percent:{40,100,140}) {
+            auto spot=p.settle(s,percent);
+            check(spot.right-Perch::spare(spot.width())==s.full.right,"gap at the edge");
+            // Seated it stays there. Lying down, the whole cat stays in sight.
+            check(Lean::need(spot,320,s.full.right)<=1,"seated cat leans in");
+            Lean lean;
+            int need=Lean::need(spot,400,s.full.right),last=0,frames=0;
+            while(lean.follow(need,1./60)) {
+                check(lean.pixels()>=last && lean.pixels()<=need && ++frames<120,"unsteady lean");
+                last=lean.pixels();
+            }
+            check(need>0 && lean.pixels()==need && spot.left-need+390*spot.width()/400<=s.full.right+1,"lying cat cut off");
+            for(frames=0;lean.follow(-50,1./60);) check(++frames<120,"lean without end");
+            check(!lean.pixels(),"did not come back");
+        }
     }
     check(Perch::under(all,-5,300)==&all[1] && Perch::under(all,10,-1)==&all[2] && Perch::under(all,-5000,-5000)==&all[2] && Perch::under(all,-5000,600)==&all[1],"nearest display");
     for(int i=0;i<12;i++) {

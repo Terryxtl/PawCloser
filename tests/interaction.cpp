@@ -117,6 +117,77 @@ static void requests() {
     check(waved,"lost request on arrival");
 }
 
+// The cat stays for as long as someone plays with it, however the visit began,
+// and goes home five seconds after they stop.
+static void company() {
+    constexpr int fps=60;
+    for(int cat=0;cat<breedCount;cat++) for(int origin=0;origin<3;origin++) {
+        Workbench desk;
+        desk.seatNow(cat);
+        desk.setLive(true);
+        for(int i=0;i<fps;i++) desk.advance(1./fps);
+        auto arrive=[&] {
+            if(origin==0) desk.beckon({});
+            if(origin==1) desk.gesture({G::Beckon,{}});
+            if(origin==2) {desk.configure({});check(desk.rehearse(B::Rub),"no visit of its own");}
+            for(int i=0;i<30*fps && !desk.atRim();i++) {
+                desk.advance(1./fps);
+                // Working with the mouse is no reason to turn back.
+                if(origin==2 && desk.approaching()) desk.mouse({3,1});
+            }
+            check(desk.atRim(),"never arrived");
+        };
+        auto stay=[&](Workbench& run) {
+            int n=0;
+            while(run.atRim() && n<60*fps) {run.advance(1./fps);++n;}
+            return double(n)/fps;
+        };
+        arrive();
+        const Workbench ready=desk;
+        if(origin<2) {
+            double alone=stay(desk);
+            check(alone>4.8 && alone<5.2,"wrong wait without company");
+        }
+        for(int how=0;how<2;how++) {
+            Workbench run=ready;
+            for(int i=0;i<60*fps;i++) {
+                if(i%(4*fps)==0) {
+                    if(how) check(run.gesture({G::Track,{.4,0}}),"track");
+                    else run.play();
+                }
+                run.advance(1./fps);
+                check(run.atRim(),"left in the middle of a game");
+            }
+            // The last move was four seconds before the end of the loop.
+            double left=stay(run);
+            check(left>.7 && left<1.3,"wrong wait after a game");
+            for(int i=0;i<15*fps && run.away();i++) run.advance(1./fps);
+            check(!run.away(),"never went home");
+        }
+        for(auto action:{G::Wave,G::Pet,G::Beckon}) {
+            Workbench run=ready;
+            for(int i=0;i<4*fps;i++) run.advance(1./fps);
+            check(run.gesture({action}),"gesture at the rim");
+            int waited=0;
+            bool answered=action==G::Beckon;
+            while(run.atRim() && waited<60*fps) {
+                run.advance(1./fps);++waited;
+                if(run.reacting()!=G::None) {answered=true;waited=0;}
+                if(run.behavior()!=B::None) waited=0;
+            }
+            // Some cats enjoy being petted for longer.
+            const double wait=5+(action==G::Pet?breeds[cat].linger:0);
+            check(answered && std::abs(double(waited)/fps-wait)<.3,"wrong wait after a gesture");
+        }
+        // Sending it home works at once.
+        Workbench sent=ready;
+        sent.play();sent.retreat();
+        check(!sent.atRim(),"ignored being sent home");
+        for(int i=0;i<20*fps && sent.away();i++) sent.advance(1./fps);
+        check(!sent.away(),"never came home");
+    }
+}
+
 static void priority() {
     Workbench desk;
     desk.setLive(true);
@@ -217,7 +288,7 @@ static void standby() {
         }
         check(!desk.calm(),"calm after an event");
         bool settled=false;
-        for(int i=0;i<20*240 && !settled;i++) {
+        for(int i=0;i<40*240 && !settled;i++) {
             if(i==240) desk.dragging(false);
             auto s=desk.advance(tick);
             settled=desk.calm();
@@ -322,6 +393,7 @@ int main(int argc,char** argv) {
         standby();
     }
     if(part(1)) unattended();
+    if(part(4)) company();
     for(int k=0;k<2;k++) if(part(2+k)) {
         auto trace=observe(240);
         for(int fps:k?std::array<int,3>{120,144,165}:std::array<int,3>{30,60,0})

@@ -1,6 +1,7 @@
 """Local development viewer. No camera access until the page requests a stream."""
 import argparse
 import base64
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as WorkerTimeout
 import hashlib
 import json
@@ -16,6 +17,7 @@ import webbrowser
 import cv2
 import numpy as np
 import vision
+import vision_models
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = Path(__file__).with_name('vision_debug.html')
@@ -28,7 +30,7 @@ class NativeModel:
         self.pair = pair
         self.size = vision.PACKET.size + (vision.SECOND.size if pair else 0)
         fingerprint = hashlib.sha256((directory / 'onnxruntime.dll').read_bytes()).hexdigest()[:12]
-        threads = os.environ.get('PAWCLOSER_VISION_THREADS') or '1'
+        threads = os.environ.get('PAWCLOSER_VISION_THREADS') or '2'
         if threads not in ('1', '2'):
             raise RuntimeError('原生推理线程数只能为 1 或 2。')
         self.backend = f'原生 CPU · {threads} 线程 · DLL {fingerprint}'
@@ -78,54 +80,96 @@ class NativeModel:
         self.close()
 
 
-def samples(options, replay, sensitivity, near):
-    command = [str(options.bin / 'gesture_probe.exe'), str(sensitivity), str(int(near))]
-    if options.pair:
-        command.append('--pair')
-    model_path = options.bin / 'vision' / 'hand_landmarker.task'
-    detector = NativeModel(options.native_dir, options.pair) if options.native_dir else vision.HandModel(model_path, pair=options.pair)
-    with detector as model, subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as probe:
-        camera = cv2.VideoCapture(str(options.replay)) if replay else vision.open_camera(options.device)
+def available(options):
+    """Model choices of the page, best comparison last."""
+    folder = options.bin / 'vision'
+    names = ['pet']
+    if (folder / 'hand_landmarker.task').is_file():
+        names += ['lite'] * vision_models.lite_available(folder) + ['full']
+    return names + ['compare'] * (len(names) > 1)
+
+
+class Recognizer:
+    """One model with its own gesture rules and simulated workbench."""
+    def __init__(self, options, name, sensitivity, near):
+        folder = options.bin / 'vision'
+        native = options.native_dir or folder
+        self.pair = options.pair
+        if name != 'pet':
+            self.model = vision_models.TaskModel(folder, name == 'lite', options.pair)
+        elif (native / 'vision_worker.exe').is_file():
+            self.model = NativeModel(native, options.pair)
+        else:
+            self.model = vision.HandModel(folder / 'hand_landmarker.task', pair=options.pair)
+        self.name = name
+        command = [str(options.bin / 'gesture_probe.exe'), str(sensitivity), str(int(near))]
+        self.command = command + ['--pair'] * options.pair
+
+    def __enter__(self):
+        self.model.__enter__()
         try:
-            fps = camera.get(cv2.CAP_PROP_FPS) or 30
-            start = time.monotonic()
-            active = due = n = sequence = 0
-            while True:
-                ok, image = camera.read()
-                if not ok:
-                    if replay and n:
-                        return
-                    raise RuntimeError('无法读取视频。请先停止桌宠摄像头，检查设备和相机权限。')
-                ms = round(n * 1000 / fps) if replay else round((time.monotonic() - start) * 1000)
-                n += 1
-                if ms < due:
-                    continue
-                if replay:
-                    time.sleep(max(0, start + ms / 1000 - time.monotonic()))
-                before = time.perf_counter()
-                data, found = model.infer(image, 10000 + ms)
-                elapsed = round((time.perf_counter() - before) * 1000, 1)
-                active, due = vision.next_sample(ms, found, active)
-                probe.stdin.write(data)
-                probe.stdin.flush()
-                state = json.loads(probe.stdout.readline())
-                _, score, _, *points = vision.PACKET.unpack_from(data)
-                second = []
-                if options.pair:
-                    other_score, *other = vision.SECOND.unpack_from(data, vision.PACKET.size)
-                    if other_score:
-                        second = other
-                ok, jpeg = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 82])
-                if not ok:
-                    raise RuntimeError('预览编码失败')
-                yield dict(state, ms=ms, source='replay' if replay else 'live',
-                           pair=options.pair, second=second, sequence=sequence, interval=due-ms,
-                           backend=model.backend, inference=elapsed, score=score,
-                           points=points if found else [], image=base64.b64encode(jpeg).decode('ascii'))
-                sequence += 1
-        finally:
-            camera.release()
+            self.probe = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        except BaseException:
+            self.model.__exit__(None, None, None)
+            raise
+        return self
+
+    def __exit__(self, *args):
+        self.probe.stdin.close()
+        self.probe.wait()
+        self.probe.stdout.close()
+        self.model.__exit__(*args)
+
+    def __call__(self, image, stamp):
+        before = time.perf_counter()
+        data, found = self.model.infer(image, stamp)
+        elapsed = round((time.perf_counter() - before) * 1000, 1)
+        self.probe.stdin.write(data)
+        self.probe.stdin.flush()
+        state = json.loads(self.probe.stdout.readline())
+        _, score, _, *points = vision.PACKET.unpack_from(data)
+        second = []
+        if self.pair:
+            other_score, *other = vision.SECOND.unpack_from(data, vision.PACKET.size)
+            if other_score:
+                second = other
+        return dict(state, model=self.name, backend=self.model.backend, inference=elapsed, score=score,
+                    points=points if found else [], second=second)
+
+
+def samples(options, replay, sensitivity, near, choice='pet'):
+    names = [n for n in available(options) if n != 'compare'] if choice == 'compare' else [choice]
+    with ExitStack() as stack:
+        # Load every model before opening the camera.
+        recognizers = [stack.enter_context(Recognizer(options, n, sensitivity, near)) for n in names]
+        pool = stack.enter_context(ThreadPoolExecutor(len(recognizers)))
+        camera = cv2.VideoCapture(str(options.replay)) if replay else vision.open_camera(options.device)
+        stack.callback(camera.release)
+        fps = camera.get(cv2.CAP_PROP_FPS) or 30
+        start = time.monotonic()
+        active = due = n = sequence = 0
+        while True:
+            ok, image = camera.read()
+            if not ok:
+                if replay and n:
+                    return
+                raise RuntimeError('无法读取视频。请先停止桌宠摄像头，检查设备和相机权限。')
+            ms = round(n * 1000 / fps) if replay else round((time.monotonic() - start) * 1000)
+            n += 1
+            if ms < due:
+                continue
+            if replay:
+                time.sleep(max(0, start + ms / 1000 - time.monotonic()))
+            # Every model sees the same frame at the same time stamp.
+            results = list(pool.map(lambda r: r(image, 10000 + ms), recognizers))
+            active, due = vision.next_sample(ms, any(r['points'] for r in results), active)
+            ok, jpeg = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            if not ok:
+                raise RuntimeError('预览编码失败')
+            yield dict(results[0], ms=ms, source='replay' if replay else 'live', pair=options.pair,
+                       sequence=sequence, interval=due-ms, models=results if len(results) > 1 else [],
+                       image=base64.b64encode(jpeg).decode('ascii'))
+            sequence += 1
 
 
 class Viewer(BaseHTTPRequestHandler):
@@ -147,6 +191,8 @@ class Viewer(BaseHTTPRequestHandler):
         page = PAGE.read_text(encoding='utf-8')
         if self.server.options.replay:
             page = page.replace('value="replay" disabled', 'value="replay"')
+        for name in available(self.server.options):
+            page = page.replace(f'value="{name}" disabled', f'value="{name}"')
         self.wfile.write(page.encode('utf-8'))
 
     def do_POST(self):
@@ -168,6 +214,9 @@ class Viewer(BaseHTTPRequestHandler):
             replay = body['source'] == 'replay'
             sensitivity = int(body['sensitivity'])
             near = body['near'] is True
+            choice = body['model']
+            if choice not in available(options):
+                raise ValueError()
             if sensitivity not in (0, 1, 2) or (replay and not options.replay) or body['source'] not in ('replay', 'live'):
                 raise ValueError()
         except (ValueError, KeyError, TypeError):
@@ -180,7 +229,7 @@ class Viewer(BaseHTTPRequestHandler):
             def push(row):
                 self.wfile.write(json.dumps(row, allow_nan=False).encode('utf-8') + b'\n')
             try:
-                for sample in samples(options, replay, sensitivity, near):
+                for sample in samples(options, replay, sensitivity, near, choice):
                     push(sample)
             except (ConnectionError, TimeoutError):
                 pass

@@ -22,6 +22,19 @@ public:
     void paired(std::uint64_t stamp) { last = stamp; }
 };
 
+// When to look at the next camera frame: every frame at 30 FPS while a hand is
+// in view and for a moment after, else now and then. Stamps step by about 16 ms,
+// so the gap stays well below a frame. It still halves a 60 FPS camera.
+class Sampling {
+    std::uint64_t until = 0;
+public:
+    static constexpr std::uint64_t active = 20, idle = 250, linger = 900;
+    std::uint64_t next(std::uint64_t stamp, bool found) {
+        if (found) until = stamp+linger;
+        return stamp+(stamp < until ? active : idle);
+    }
+};
+
 class Tracker {
     struct Vec {
         double x, y;

@@ -37,6 +37,15 @@ def probe_results(probe, data, near=False, pair=False):
     return results
 
 
+def followed(present):
+    """Pointing frames 67 ms apart that count as tracking, after 300 ms of it."""
+    run, out = 0, []
+    for seen in present:
+        run = run + 1 if seen else 0
+        out.append(('track', True) if run > 5 else ('none', False))
+    return out
+
+
 def compare_results(label, results, expected):
     if len(results) != len(expected):
         raise AssertionError(f'{label}: {len(results)} results, expected {len(expected)}')
@@ -67,7 +76,7 @@ def hand(shape, side, x=.4, width=.15):
 
 
 def synthetic(probe):
-    idle, track = ('none', False), ('track', True)
+    idle, track = ('none', False), ('track', True)  # tracking comes last
     for side in (-1, 1):
         point, curl, opened, absent = (hand(s, side) for s in ('point', 'curl', 'open', 'absent'))
 
@@ -75,9 +84,9 @@ def synthetic(probe):
             data = b''.join(PACKET.pack(stamp(i), *frame) for i, frame in enumerate(frames))
             compare_results(f'synthetic {name} side={side}', probe_results(probe, data, near), expected)
 
-        check('track', [hand('point', side, .3 + .03 * i) for i in range(6)], [track] * 6)
+        check('track', [hand('point', side, .3 + .01 * i) for i in range(8)], [idle] * 5 + [track] * 3)
         cycle = [point, point, curl, curl]
-        check('beckon', cycle * 2 + [point], [track, track, idle, idle] * 2 + [('beckon', True)])
+        check('beckon', cycle * 2 + [point], [idle] * 8 + [('beckon', True)])
         check('five', [opened] * 12, [idle] * 8 + [('five', True)] + [idle] * 3)
         # With 67 ms samples, cross the reversal threshold at 402 ms, not 335 ms.
         stroke = [hand('down', side, .59 - .04 * abs(i - 3)) for i in range(7)]
@@ -88,9 +97,9 @@ def synthetic(probe):
             check(f'push near={near}', push, [idle] * 3 + [('push', near), idle], near)
         check('no-hand', [absent] * 12, [idle] * 12)
         # Carry a call over a missing sample, but never over a lasting loss.
-        for lost, last in ((1, ('beckon', True)), (4, track)):
+        for lost, last in ((1, ('beckon', True)), (4, idle)):
             check(f'loss {lost}', cycle + [absent] * lost + cycle + [point],
-                  [track, track, idle, idle] + [idle] * lost + [track, track, idle, idle, last])
+                  [idle] * (8 + lost) + [last])
         def actions(frames, paired=False):
             packet = PAIR if paired else PACKET
             data = b''.join(packet.pack(stamp(i), *frame) for i, frame in enumerate(frames))

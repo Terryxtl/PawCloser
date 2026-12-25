@@ -1,4 +1,4 @@
-cbuffer Camera : register(b0) { float cosine, sine, tilt, lift; float blink,attention,gazeX,gazeY; float4 spots[10]; float4 litKeys; float4 mouth; /* jaw, green screen, pupil */ Fur fur; float4 hooks[2]; };
+cbuffer Camera : register(b0) { float cosine, sine, tilt, lift; float blink,attention,gazeX,gazeY; float4 spots[10]; float4 litKeys; float4 mouth; /* jaw, green screen, pupil, spark */ float4 lids; /* wide, smile, wink, cross */ Fur fur; float4 hooks[2]; };
 
 // A single triangle covers the ground strip. Its depth stays behind
 // every solid surface. Black with fractional alpha is premultiplied.
@@ -60,7 +60,7 @@ float4 psHold(Fragment f):SV_TARGET {
     return float4(0,0,0,hooked(f.xy)*edgeCoverage(f.xy.x,f.xy.y));
 }
 float4 psMain(Fragment f):SV_TARGET {
-    float3 rgb=coat(f.rest,normalize(f.normal),f.uv.x,f.uv.y,(int)f.region,f.height,blink,attention,mouth.z,gazeX,gazeY,mouth.x,f.uv.z,fur);
+    float3 rgb=coat(f.rest,normalize(f.normal),f.uv.x,f.uv.y,(int)f.region,f.height,blink,attention,mouth.z,gazeX,gazeY,lids,mouth.w,mouth.x,f.uv.z,fur);
     float cover=edgeCoverage(f.xy.x,f.xy.y);
     if(mouth.y>0) return float4(lerp(float3(0,1,0),awayFromGreen(saturate(rgb)),cover),1);
     return float4(saturate(rgb),1)*cover;

@@ -6,6 +6,8 @@ inline constexpr char shader[]=R"paw(
 )paw" R"paw(
 @HAIR@
 )paw" R"paw(
+@MARKINGS@
+)paw" R"paw(
 @COAT@
 )paw" R"paw(
 @TURNTABLE@

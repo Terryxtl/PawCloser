@@ -1,7 +1,7 @@
 # Fur and soft light
 
 - Status: verified on Windows x64 LLVM-MinGW Release, `0d3174a` plus uncommitted changes, 61/61 CTest, `npr` and `cats_win` also with MSVC, offline renders and one offscreen frame on Iris Xe. Desktop review pending.
-- Evidence: `src/npr/hair.hlsl` · locks, hair, `src/npr/coat.hlsl` · coat, `src/npr/model.hpp` · tailRadius, seatedControls, `src/npr/rig.hpp` · shapeHind, TailBend
+- Evidence: `src/npr/hair.hlsl` · locks, hair, `src/npr/coat.hlsl` · coat, `src/npr/model.hpp` · tailRadius, seatedControls, `src/npr/posed_limb.hpp` · shapeHind, `src/npr/tail_bend.hpp` · TailBend
 
 ## Hair
 

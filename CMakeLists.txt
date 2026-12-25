@@ -149,7 +149,7 @@ endforeach()
 foreach(style 0 1 2)
   add_test(NAME behavior_pose_${style} COMMAND behavior_pose_test ${style})
 endforeach()
-foreach(part 0 1 2 3)
+foreach(part 0 1 2 3 4)
   add_test(NAME interaction_${part} COMMAND interaction_test ${part})
 endforeach()
 # Four-beat walk, and limbs that meet: steering clear, soft contact and what is
@@ -217,9 +217,11 @@ add_test(NAME baseline COMMAND baseline_test)
 if(WIN32)
   # Embed the exact shader sources. No artwork or loose HLSL files to deploy.
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-               src/npr/fur.hlsl src/npr/hair.hlsl src/npr/coat.hlsl src/npr/turntable.hlsl)
+               src/npr/fur.hlsl src/npr/hair.hlsl src/npr/markings.hlsl src/npr/coat.hlsl
+               src/npr/turntable.hlsl)
   file(READ src/npr/fur.hlsl FUR)
   file(READ src/npr/hair.hlsl HAIR)
+  file(READ src/npr/markings.hlsl MARKINGS)
   file(READ src/npr/coat.hlsl COAT)
   file(READ src/npr/turntable.hlsl TURNTABLE)
   configure_file(src/npr/shader.hpp.in npr_shader.hpp @ONLY)

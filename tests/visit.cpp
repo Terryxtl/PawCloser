@@ -250,6 +250,8 @@ static void geometry() {
     int x=place.x+200;
     check(low.touches(place,x,1048-80) && !low.touches(place,x,1050) && !low.touches(place,x-150,1000) &&
           !low.touches(place,x,1048-230),"touch");
+    check(low.beside(place,x+130,1048-80) && low.beside(place,x,1048-200) && !low.beside(place,x,1050) &&
+          !low.beside(place,x+300,1000) && !low.beside(place,x,500),"play area");
     // It looks towards the pointer.
     check(low.gaze(x-400,600).x<-.4 && low.gaze(x+300,600).x>.3 && low.gaze(x,100).y<low.gaze(x,1000).y,"gaze");
     // The window covers every picture of the trip and stays on its screen.

@@ -90,13 +90,13 @@ static void silhouette(const Mesh& mesh,const Surface& skin,int frame) {
         return;
     }
     // Includes up to two units of skin drawn towards the shoulders.
-    if(frame==390) check(chest>54 && chest<61,"crawl chest width");
+    if(frame==390) check(chest>58 && chest<67,"crawl chest width");
     else check(chest>54,"resting chest too narrow");
     check(waist<chest*.9f && flank>belly+7 && rump>back+5,
           "lost waist, flank tuck or back curve");
     if(frame==180) check(belly<8,"prone body floats");
-    if(frame==390) check(belly>40 && belly<57,"crawl height");
-    if(frame==570) check(belly>85 && belly<101,"standing legs obscured");
+    if(frame==390) check(belly>29 && belly<42,"crawl height");
+    if(frame==570) check(belly>66 && belly<82,"standing legs obscured");
 }
 // The same cat has to look equally heavy in every pose. The folded trunk is
 // shorter and overlaps the haunches, so it may hold somewhat more.

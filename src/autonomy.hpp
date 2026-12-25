@@ -2,6 +2,7 @@
 #include "behavior.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <random>
 
 namespace paw {
@@ -29,17 +30,6 @@ class Autonomy {
         {Work,{B::Type,B::Slack,B::Resume}},
         {Work,{B::Daydream,B::Observe,B::Resume}}
     };
-    // Nominal milliseconds for one complete cycle (travel uses watchdogs).
-    inline static constexpr int duration[]={
-        0,3100,360,700,3000,3400,3400,3800,1000,2300,
-        2100,2200,5200,4600,4300,3200,1950,5000,
-        3000,2300,2200,6200,5400,
-        3000,1700,4200,1800,2200,1900,
-        2200,2400,2600,1400,1900,1500,
-        12000,3500,2400,3600,12000,
-        2100,3200,4400,3000,1900
-    };
-    static_assert(sizeof(duration)/sizeof(int)==count);
     // The least quiet time before a sequence, also after the last input.
     static constexpr int pause=6*hz;
     // Mean rest is a quarter longer. Most of the day belongs to npr::Idle.
@@ -68,7 +58,8 @@ private:
     B leaf=B::None;
     Style look;
     float speed=1;
-    int step=0, elapsed=0, length=1, clock=0, wait=pause, mouse=0, nap=0;
+    int step=0, elapsed=0, length=1, clock=0, wait=pause, mouse=0;
+    int nap=0, lapTicks=1, pose=0; // ticks left to dwell, ticks in one lap, where the clock stops
     bool brief=false, cancelled=false, delegated=false, musicMode=false, keyboard=true;
     static float unit(float x){ return std::clamp(x,0.f,1.f); }
     static bool prone(B b){ return b>=B::Lie && b<=B::Roll; }
@@ -136,9 +127,19 @@ private:
         look.vigor=.84f+.30f*draw();
         look.sway=.24f*(2*draw()-1);
         look.mirror=draw()<.5f;
-        length=int(duration[int(b)]*.24f*pace/(travel?1.f:cat.tempo*speed)+.5f);
-        // Stay asleep at the still middle of the pose until something calls.
-        if(b==B::Curl || b==B::SideRest) nap=brief?2*hz:int(hz*(40+80*draw()));
+        look.whim=std::fmod(look.vigor*7919,64.f); // no draw of its own, or every later choice shifts
+        length=int(behaviorMs[int(b)]*.24f*pace/(travel?1.f:cat.tempo*speed)+.5f);
+        const Dwell d=dwell(b);
+        if(!d.high) return;
+        // The clock has to stop at the same phase of the pose every time.
+        look.sway=0;
+        pose=int(d.at*length);
+        const float much=d.low+(d.high-d.low)*draw();
+        if(d.still()) nap=brief?2*hz:int(hz*much);
+        else {
+            lapTicks=std::max(1,int(d.period*length+.5f));
+            nap=lapTicks*(brief?1:int(much+.5f));
+        }
     }
     void choose(){
         if(rehearsed){
@@ -233,10 +234,15 @@ public:
     }
     B current() const { return leaf; }
     float phase() const { return float(elapsed)/length; }
-    Style style() const { return look; }
+    Style style() const {
+        Style s=look;
+        if(nap && dwell(leaf).loops()) s.lap=dwell(leaf).period*((lapTicks-nap%lapTicks)%lapTicks)/lapTicks;
+        return s;
+    }
     // Applies from the next leaf on.
     void tempo(float value) { speed=std::clamp(value,.5f,2.f); }
-    bool napping() const { return nap && elapsed==length/2; }
+    bool dwelling() const { return nap && elapsed==pose; }
+    bool napping() const { return dwelling() && dwell(leaf).still(); }
     // Without permission to use the desk nothing that touches it may start.
     void tick(bool ready,bool atRim,bool music=false,bool keys=true){
         musicMode=music;
@@ -256,9 +262,13 @@ public:
             std::rotate(recent.begin(),recent.begin()+1,recent.end());
             recent.back()=leaf;
         }
-        if(napping()){
-            if(cancelled || !ready) nap=0;
-            else {--nap;return;}
+        if(dwelling()){
+            // A pose ends at once, a rhythm when its lap is complete.
+            if(cancelled || !ready) nap=dwell(leaf).loops()?nap%lapTicks:0;
+            if(nap) {
+                if(--nap%lapTicks==0 && dwell(leaf).loops()) ++look.laps;
+                return;
+            }
         }
         ++elapsed;
         // Travel is a request. Workbench owns uninterrupted strides and turns.

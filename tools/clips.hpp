@@ -15,8 +15,6 @@ inline constexpr const char* leafNames[]={
     "sit","lie","loaf","siderest","curl","roll","wake","stretch","look","sniff","trackmouse","explore","crawl",
     "tailplay","tailpounce","knead","keyplay","mouseplay","pounce","tilt","tailup","shy","tailflick","earsback","puff",
     "approach","rub","slowblink","waitpet","return","type","slack","daydream","observe","resume"};
-inline constexpr float leafSeconds[]={0,3.1f,.36f,.7f,3,3.4f,3.4f,3.8f,1,2.3f,2.1f,2.2f,5.2f,4.6f,4.3f,3.2f,1.95f,5,
-    3,2.3f,2.2f,6.2f,5.4f,3,1.7f,4.2f,1.8f,2.2f,1.9f,2.2f,2.4f,2.6f,1.4f,1.9f,1.5f,12,3.5f,2.4f,3.6f,12,2.1f,3.2f,4.4f,3,1.9f};
 // The desk applies this to every pose. Set PAW_RAW to look at the authored ones.
 inline void separate(Scene& s) {
     static const bool raw=std::getenv("PAW_RAW")!=nullptr;
@@ -39,93 +37,122 @@ inline std::vector<std::string> split(const std::string& s,char c=',') {
 inline std::vector<std::string> library() {
     std::vector<std::string> names;
     for(int i=1;i<int(paw::Behavior::Count);i++) if(paw::Behavior(i)!=paw::Behavior::Approach && paw::Behavior(i)!=paw::Behavior::Return) names.push_back(leafNames[i]);
-    for(const char* extra:{"call","home","actions","handoff","five","wave","pinch","fist","leap","rimfive","rimpet","rimleap","visit","typing"})
+    for(const char* extra:{"call","home","actions","handoff","five","wave","pinch","fist","leap","like","peace","heart","rimfive","rimpet","rimleap","visit","typing","idle"})
         names.push_back(extra);
     return names;
 }
-inline Clip record(const std::string& name) {
+// The behaviour with this name, or 0 if there is none.
+inline int leafNamed(const std::string& name) {
+    for(int i=1;i<int(paw::Behavior::Count);i++) if(name==leafNames[i]) return i;
+    return 0;
+}
+// Stamps a posed scene with its time in the clip.
+inline void append(Clip& clip,Scene& s) {
+    separate(s);
+    s.clock=clip.size()/60.;
+    clip.push_back(s);
+}
+// One pass through a behaviour, on its own.
+inline Clip recordLeaf(paw::Behavior leaf) {
     Clip clip;
-    if(auto at=name.find('@');at!=std::string::npos) {
-        clip=record(name.substr(0,at));
-        for(auto& s:clip) s.cat=std::clamp(std::atoi(name.c_str()+at+1),0,breedCount-1);
-        return clip;
+    int n=int(paw::behaviorMs[int(leaf)]*.06f+.5f);
+    bool rim=leaf==paw::Behavior::Rub || leaf==paw::Behavior::WaitPet;
+    for(int k=0;k<=n;k++) {
+        Scene s;
+        if(rim) Visit::rim(s);
+        else Route::sample(s,0);
+        behaviorPose(s,leaf,float(k)/n);
+        append(clip,s);
     }
-    for(int i=1;i<int(paw::Behavior::Count);i++) if(name==leafNames[i]) {
-        int n=int(leafSeconds[i]*60+.5f);
-        bool rim=paw::Behavior(i)==paw::Behavior::Rub || paw::Behavior(i)==paw::Behavior::WaitPet;
-        for(int k=0;k<=n;k++) {
-            Scene s;
-            if(rim) Visit::rim(s);
-            else Route::sample(s,0);
-            behaviorPose(s,paw::Behavior(i),float(k)/n);
-            separate(s);
-            s.clock=clip.size()/60.;
-            clip.push_back(s);
+    return clip;
+}
+// A behaviour that goes on for twelve laps, where the strokes start to differ.
+inline Clip recordLong(const std::string& name) {
+    Clip clip;
+    const int i=leafNamed(name);
+    if(!i) return clip;
+    const auto leaf=paw::Behavior(i);
+    const auto stay=paw::dwell(leaf);
+    const int n=int(paw::behaviorMs[int(leaf)]*.06f+.5f),stop=int(stay.at*n),unit=std::max(1,int(stay.period*n+.5f)),laps=stay.loops()?12*unit:0;
+    for(int k=0;k<=n+laps;k++) {
+        const int run=std::clamp(k-stop,0,laps);
+        paw::Style style;
+        style.lap=run<laps?stay.period*(run%unit)/unit:0;
+        style.laps=run/unit;style.whim=5.3f;
+        Scene s;
+        if(leaf==paw::Behavior::WaitPet) Visit::rim(s);
+        else Route::sample(s,0);
+        behaviorPose(s,leaf,float(k-run)/n,style);
+        append(clip,s);
+    }
+    return clip;
+}
+// The whole sequence of a behaviour with the scheduler's own joins.
+inline Clip recordPlay(const std::string& leaf) {
+    Clip clip;
+    Workbench cat;
+    cat.setLive(true);
+    cat.configure({true});
+    for(int i=0;i<60;i++) cat.advance(1./60);
+    if(int i=leafNamed(leaf)) cat.rehearse(paw::Behavior(i));
+    bool started=false;
+    for(int i=0,rest=0;i<3600 && rest<30;i++) {
+        clip.push_back(cat.advance(1./60));
+        bool active=cat.behavior()!=paw::Behavior::None;
+        started|=active;
+        if(started && !active) ++rest;
+    }
+    return clip;
+}
+// Interrupts everything with everything for half a minute.
+inline Clip recordChaos(unsigned seed) {
+    Clip clip;
+    std::mt19937 rng(seed);
+    auto draw=[&](int n) {return int(rng()%unsigned(n));};
+    Workbench cat(rng());
+    cat.setLive(true);
+    cat.configure({true,true,false,2});
+    for(int i=0;i<1800;i++) {
+        if(!draw(75)) switch(draw(6)) {
+        case 0: cat.beckon({draw(200)*.01-1,draw(200)*.01-1}); break;
+        case 1: cat.retreat(); break;
+        case 2: cat.rehearse(paw::Behavior(1+draw(int(paw::Behavior::Count)-1))); break;
+        case 3: for(int k=0;k<6;k++) cat.tap(); break;
+        default: cat.gesture({paw::Gesture(1+draw(int(paw::Gesture::Count)-1)),{draw(200)*.01-1,draw(200)*.01-1}});
         }
-        return clip;
+        // Frames of uneven length, as on a busy machine.
+        clip.push_back(cat.advance(draw(9)?1./60:1./20));
     }
-    // play:<leaf> runs the whole sequence with the scheduler's own joins.
-    if(name.rfind("play:",0)==0) {
-        Workbench cat;
-        cat.setLive(true);
-        cat.configure({true});
-        for(int i=0;i<60;i++) cat.advance(1./60);
-        for(int i=1;i<int(paw::Behavior::Count);i++) if(name.substr(5)==leafNames[i]) cat.rehearse(paw::Behavior(i));
-        bool started=false;
-        for(int i=0,rest=0;i<3600 && rest<30;i++) {
-            clip.push_back(cat.advance(1./60));
-            bool active=cat.behavior()!=paw::Behavior::None;
-            started|=active;
-            if(started && !active) ++rest;
-        }
-        return clip;
+    return clip;
+}
+// The demo cycle of postures, once it has warmed up.
+inline Clip recordActions() {
+    Clip clip;
+    Animator sim;
+    for(int i=0;i<720;i++) sim.advance(1./60);
+    for(int i=0;i<720;i++) {
+        Scene s;
+        s.pose=sim.advance(1./60);
+        s.depart=1;
+        append(clip,s);
     }
-    // chaos:<seed> interrupts everything with everything for half a minute.
-    if(name.rfind("chaos:",0)==0) {
-        std::mt19937 rng(unsigned(std::atoi(name.c_str()+6)));
-        auto draw=[&](int n) {return int(rng()%unsigned(n));};
-        Workbench cat(rng());
-        cat.setLive(true);
-        cat.configure({true,true,false,2});
-        for(int i=0;i<1800;i++) {
-            if(!draw(75)) switch(draw(6)) {
-            case 0: cat.beckon({draw(200)*.01-1,draw(200)*.01-1}); break;
-            case 1: cat.retreat(); break;
-            case 2: cat.rehearse(paw::Behavior(1+draw(int(paw::Behavior::Count)-1))); break;
-            case 3: for(int k=0;k<6;k++) cat.tap(); break;
-            default: cat.gesture({paw::Gesture(1+draw(int(paw::Gesture::Count)-1)),{draw(200)*.01-1,draw(200)*.01-1}});
-            }
-            // Frames of uneven length, as on a busy machine.
-            clip.push_back(cat.advance(draw(9)?1./60:1./20));
-        }
-        return clip;
+    return clip;
+}
+inline Clip recordHandoff() {
+    Clip clip;
+    for(int t=0;t<=Handoff::length;t+=4) {
+        Scene s;
+        Handoff::sample(s,t,1);
+        append(clip,s);
     }
-    if(name=="actions") {
-        Animator sim;
-        for(int i=0;i<720;i++) sim.advance(1./60);
-        for(int i=0;i<720;i++) {
-            Scene s;
-            s.pose=sim.advance(1./60);
-            s.depart=1;
-            separate(s);
-            s.clock=clip.size()/60.;
-            clip.push_back(s);
-        }
-        return clip;
-    }
-    if(name=="handoff") {
-        for(int t=0;t<=Handoff::length;t+=4) {
-            Scene s;
-            Handoff::sample(s,t,1);
-            separate(s);
-            s.clock=clip.size()/60.;
-            clip.push_back(s);
-        }
-        return clip;
-    }
+    return clip;
+}
+// The moves the desk makes itself. An unknown name ends the program.
+inline Clip recordDesk(const std::string& name) {
+    Clip clip;
     static const std::map<std::string,std::pair<paw::Gesture,bool>> gestures={
         {"five",{paw::Gesture::Five,false}},{"wave",{paw::Gesture::Wave,false}},{"pinch",{paw::Gesture::Pinch,false}},
-        {"fist",{paw::Gesture::Fist,false}},{"leap",{paw::Gesture::Pounce,false}},
+        {"fist",{paw::Gesture::Fist,false}},{"like",{paw::Gesture::ThumbsUp,false}},{"peace",{paw::Gesture::Peace,false}},{"heart",{paw::Gesture::Heart,false}},{"leap",{paw::Gesture::Pounce,false}},
         {"rimfive",{paw::Gesture::Five,true}},{"rimpet",{paw::Gesture::Pet,true}},{"rimleap",{paw::Gesture::Pounce,true}}};
     Workbench cat;
     cat.setLive(name!="typing");
@@ -149,8 +176,30 @@ inline Clip record(const std::string& name) {
     if(name=="call") {skip(60);cat.beckon({});run(384);return clip;}
     if(name=="home") {cat.beckon({});skip(384);cat.retreat();run(456);return clip;}
     if(name=="typing") {run(180);return clip;}
+    if(name.rfind("tail:",0)==0) { // tail:0 loose, 1 down, 2 up, 3 wrapped
+        cat.setLive(true);skip(60);
+        cat.holdTail(TailLife::Carriage(std::clamp(std::atoi(name.c_str()+5),0,3)));
+        run(480);return clip;
+    }
+    if(name=="idle") {skip(60);run(2400);return clip;}
     std::fprintf(stderr,"unknown clip %s\n",name.c_str());
     std::exit(2);
+}
+// A clip by name: <leaf>, long:<leaf>, play:<leaf>, chaos:<seed>, tail:<n> or a
+// whole-body move, with an optional @<n> for another cat.
+inline Clip record(const std::string& name) {
+    if(auto at=name.find('@');at!=std::string::npos) {
+        Clip clip=record(name.substr(0,at));
+        for(auto& s:clip) s.cat=std::clamp(std::atoi(name.c_str()+at+1),0,breedCount-1);
+        return clip;
+    }
+    if(int i=leafNamed(name)) return recordLeaf(paw::Behavior(i));
+    if(name.rfind("long:",0)==0) return recordLong(name.substr(5));
+    if(name.rfind("play:",0)==0) return recordPlay(name.substr(5));
+    if(name.rfind("chaos:",0)==0) return recordChaos(unsigned(std::atoi(name.c_str()+6)));
+    if(name=="actions") return recordActions();
+    if(name=="handoff") return recordHandoff();
+    return recordDesk(name);
 }
 // The state of the soft tissue before each frame, so frames can be drawn in any
 // order. PAW_FLESH picks low, medium or high.

@@ -1,5 +1,6 @@
 #pragma once
 #include "workbench.hpp"
+#include "mouse.hpp"
 #include "contact.hpp"
 #include "flesh.hpp"
 
@@ -31,11 +32,13 @@ class Footprint {
     static constexpr int patience=45; // frames
     Extent held=Extent::whole();
     int spare=0;
+    bool fresh=true; // nothing drawn yet
 public:
     Extent follow(const Extent& drawn) {
         Extent next=Extent::whole();
         if(drawn.left<drawn.right) next={std::max(0.f,std::floor((drawn.left-margin)/step)*step),
                                          std::min(Extent::full,std::ceil((drawn.right+margin)/step)*step)};
+        if(fresh) {held=next;fresh=false;}
         const bool same=next.left==held.left && next.right==held.right;
         if(next.left<held.left || next.right>held.right) {
             held.add(next.left,next.right);
@@ -47,7 +50,7 @@ public:
 };
 // Rigid props share the cat's depth buffer and immutable index stream.
 // The prop vertices store pigment in the rest slot and position in the
-// dynamic slot. Only the key caps and mouse translate relative to the desk.
+// dynamic slot. Only the key caps and mouse move relative to the desk.
 class Stage {
     struct Group {size_t first,last; Key key;};
     Surface props;
@@ -103,6 +106,72 @@ class Stage {
                 face(at(r,i,0),at(r,i+1,0),at(in,i+1,0),at(in,i,0),ring->second);
         }
     }
+    // A quad with a normal of its own at every corner.
+    void sheet(std::array<SurfacePoint,4> q,Vec pigment) {
+        auto i=uint32_t(batch.vertices.size());
+        for(auto& v:q) {
+            batch.vertices.push_back({pigment,{},0,0,Prop});
+            props.push_back(v);
+        }
+        batch.indices.insert(batch.indices.end(),{i,i+1,i+2,i,i+2,i+3});
+    }
+    // The mouse: a smooth shell on a dark base, two buttons and a wheel.
+    void pointer(Vec cream,Vec orange,Vec mocha) {
+        using M=MouseShape;
+        constexpr int n=48;
+        const Vec foot=Bench::mouseRest-Vec{0,M::crown,0};
+        auto shell=[&](float x,float z,float above=0) {return SurfacePoint{foot+M::on(x,z,above),M::normal(x,z)};};
+        // Closer rings towards the outline, where the shell turns down.
+        constexpr float rings[]={1,.99f,.97f,.94f,.90f,.84f,.74f,.60f,.42f,.22f,0};
+        for(size_t k=0;k+1<std::size(rings);k++) for(int i=0;i<n;i++) {
+            auto at=[&](int j,float r) {Vec p=M::outline(j*2*pi/n,r);return shell(p.x,p.z);};
+            sheet({at(i,rings[k]),at(i+1,rings[k]),at(i+1,rings[k+1]),at(i,rings[k+1])},cream);
+        }
+        auto wall=[&](float low,float high,float r,Vec pigment) {
+            for(int i=0;i<n;i++) {
+                auto at=[&](int j,float y) {
+                    Vec p=M::outline(j*2*pi/n);
+                    return SurfacePoint{foot+Vec{p.x*r,y,p.z*r},M::normal(p.x,p.z)};
+                };
+                sheet({at(i,low),at(i+1,low),at(i+1,high),at(i,high)},pigment);
+            }
+        };
+        wall(4.4f,M::sill,1,cream*.95f);
+        wall(3,4.4f,.985f,orange);
+        wall(0,3,.95f,mocha);
+        // Seams lie on the shell: one between the buttons, one behind them.
+        constexpr float line=.55f,above=.28f;
+        constexpr int steps=14;
+        for(int i=0;i<steps;i++) {
+            float a=22-20.5f*i/steps,b=22-20.5f*(i+1)/steps;
+            sheet({shell(-line,a,above),shell(line,a,above),shell(line,b,above),shell(-line,b,above)},mocha);
+            auto across=[&](int j,float side) {
+                float x=12.8f*(2.f*j/steps-1);
+                return shell(x,1.5f-.018f*x*x+side,above);
+            };
+            sheet({across(i,line),across(i+1,line),across(i+1,-line),across(i,-line)},mocha);
+        }
+        constexpr float hub=12.5f;
+        for(int i=0;i<16;i++) {
+            auto rim=[&](int j) {float a=j*pi/8;return shell(3*std::sin(a),hub+5.6f*std::cos(a),above+.1f);};
+            sheet({rim(i),rim(i+1),shell(0,hub,above+.1f),shell(0,hub,above+.1f)},mocha);
+        }
+        // Ribs alternate in tone so that the wheel reads as rubber.
+        constexpr int teeth=20;
+        constexpr float radius=4.4f,wide=1.8f;
+        const Vec axle=foot+Vec{0,M::height(0,hub)+2.6f-radius,hub};
+        for(int i=0;i<teeth;i++) {
+            auto spoke=[&](int j) {float a=j*2*pi/teeth;return Vec{0,std::cos(a),std::sin(a)};};
+            Vec a=spoke(i),b=spoke(i+1),side{wide,0,0};
+            Vec pigment=orange*(i%2?.84f:1);
+            sheet({SurfacePoint{axle-side+b*radius,b},{axle+side+b*radius,b},{axle+side+a*radius,a},{axle-side+a*radius,a}},pigment);
+            for(float s:{-1.f,1.f}) {
+                Vec hubcap=axle+side*s,p=hubcap+a*radius,q=hubcap+b*radius;
+                if(s<0) std::swap(p,q);
+                sheet({SurfacePoint{hubcap,{s,0,0}},{p,{s,0,0}},{q,{s,0,0}},{hubcap,{s,0,0}}},orange*.8f);
+            }
+        }
+    }
     // Built around its resting place and moved as a few rigid parts.
     void console() {
         Vec shell{.98f,.80f,.60f},body{.33f,.25f,.24f},vinyl{.145f,.125f,.135f},groove{.21f,.18f,.19f};
@@ -151,8 +220,8 @@ public:
     const Flesh firm{cat};
     explicit Stage(const Board& keys=Board::compact()):board(keys) {
         Vec cream{1,.94f,.82f},orange{1,.51f,.14f},mocha{.40f,.26f,.21f};
-        block({-5,7,106},82,29,7,4,2,{.92f,.74f,.55f});
-        block({-5,8,106},79.5f,27,1.2f,2,.4f,mocha);
+        block({Board::centerX,7,106},82,29,7,4,2,{.92f,.74f,.55f});
+        block({Board::centerX,8,106},79.5f,27,1.2f,2,.4f,mocha);
         for(int r=0;r<Board::rowCount;r++) for(int c=0;c<int(board.row(r).size());c++) {
             Key key{r,c};
             auto& cap=board.cap(key);
@@ -168,11 +237,7 @@ public:
             groups.push_back({start,props.size(),key});
         }
         size_t start=props.size();
-        Vec m=Bench::mouseRest;
-        block(m-Vec{0,14,0},14,22,5,10,1,mocha);
-        block(m,15,23,15,11,5.5f,cream);
-        block(m+Vec{0,.1f,9},.45f,8,.35f,.24f,.1f,mocha);
-        block(m+Vec{0,.2f,13},2.1f,4,2,1.6f,.8f,orange);
+        pointer(cream,orange,mocha);
         groups.push_back({start,props.size(),{-1,-1}});
         console();
         rimStart=props.size();
@@ -294,8 +359,15 @@ public:
         size_t offset=out.size();
         out.insert(out.end(),props.begin(),props.end());
         for(auto group:groups) {
-            Vec delta=group.key.row<0?s.bench.mouse-Bench::mouseRest:
-                      Vec{0,-s.bench.drop(group.key),0};
+            if(group.key.row<0) {
+                for(size_t i=group.first;i<group.last;i++) {
+                    auto& v=out[offset+i];
+                    v.p=s.bench.mouse+turn(props[i].p-Bench::mouseRest,s.bench.mouseYaw);
+                    v.n=turn(props[i].n,s.bench.mouseYaw);
+                }
+                continue;
+            }
+            Vec delta{0,-s.bench.drop(group.key),0};
             for(size_t i=group.first;i<group.last;i++) out[offset+i].p=props[i].p+delta;
         }
         // The keyboard and the console trade places. A hidden prop shrinks to
@@ -305,7 +377,7 @@ public:
             if(k!=1) for(size_t i=from;i<to;i++) out[offset+i].p=about+(out[offset+i].p-about)*k;
         };
         auto mouse=groups.back();
-        shrink(0,mouse.first,{-5,0,106},away);
+        shrink(0,mouse.first,{Board::centerX,0,106},away);
         shrink(mouse.first,mouse.last,s.bench.mouse-Vec{0,19,0},away);
         if(here>0) {
             for(auto hit:s.deck.hit) if(hit.pad>=0) for(size_t i=consoleStart;i<platterStart[0];i++)

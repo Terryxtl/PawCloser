@@ -90,7 +90,8 @@ struct AutonomyTest {
         for(int i=1;i<A::count;++i) CHECK(seen[i]);
         std::printf("leaves=%d interruptions=%d worst_with_watchdog=%d ticks\n",A::count-1,cases,worst);
     }
-    // Sleep lasts until its time is up or anything at all asks for the cat.
+    // A lasting leaf goes on until its time is up or anything at all asks for
+    // the cat. A pose ends at once and a rhythm with its lap.
     static void naps(){
         for(auto& t:A::trees) for(int i=0;t.steps[i]!=B::None;++i){
             B b=t.steps[i];
@@ -98,28 +99,35 @@ struct AutonomyTest {
             a.tree=&t;
             a.step=i;
             a.start(b);
-            CHECK((a.nap>0)==(b==B::Curl || b==B::SideRest));
+            const auto d=dwell(b);
+            CHECK((a.nap>0)==(d.high>0));
             if(!a.nap) continue;
             int planned=a.nap;
-            CHECK(planned>=40*A::hz && planned<=120*A::hz);
-            while(!a.napping()) a.tick(true,false);
-            CHECK(std::abs(a.phase()-.5f)<.01f);
+            const int part=d.loops()?a.lapTicks:A::hz;
+            CHECK(planned>=d.low*part && planned<=d.high*part);
+            if(d.loops()) CHECK(planned%a.lapTicks==0);
+            const bool rim=t.need==A::Bond;
+            const B next=A::prone(b)?B::Wake:rim?B::Return:B::None;
+            while(!a.dwelling()) a.tick(true,rim);
+            CHECK(std::abs(a.phase()-d.at)<.01f && a.napping()==d.still());
             for(int cause=0;cause<5;++cause){
                 A c=a;
-                for(int n=0;n<A::hz;++n) c.tick(true,false);
-                CHECK(c.napping() && c.phase()==a.phase());
+                for(int n=0;n<A::hz/2;++n) c.tick(true,rim);
+                CHECK(c.dwelling() && c.phase()==a.phase());
+                if(d.loops()) CHECK(c.style().lap>=0 && c.style().lap<d.period);
                 if(cause==0) c.activity();
                 if(cause==1) c.interrupt();
                 if(cause==2) c.configure({false});
+                if(cause==4 && t.need!=A::Rest && t.need!=A::Work) continue; // music
                 int ticks=0,length=c.length;
                 while(c.current()==b){
-                    c.tick(cause!=3,false,cause==4);
-                    CHECK(++ticks<=length);
+                    c.tick(cause!=3,rim,cause==4);
+                    CHECK(++ticks<=length+(d.loops()?c.lapTicks:0));
                 }
-                CHECK(c.current()==B::Wake);
+                CHECK(c.current()==(cause<2 && rim?B::None:next));
             }
             int slept=0;
-            while(a.current()==b){ a.tick(true,false); ++slept; }
+            while(a.current()==b){ a.tick(true,rim); ++slept; }
             CHECK(slept>=planned && slept<planned+1500);
         }
     }

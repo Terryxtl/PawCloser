@@ -1,7 +1,7 @@
 # Limb clearance, contact and soft tissue
 
 - Status: verified on Windows x64 LLVM-MinGW Release, `0d3174a` plus uncommitted changes, 60/60 CTest and offline renders from four views. No GPU, power or art review.
-- Evidence: `src/npr/separation.hpp` · Separation::resolve, `src/npr/proxy.hpp` · Proxies, `src/npr/fillet.hpp` · Fillet, `src/npr/sweep.hpp` · Sweep, `src/npr/flesh.hpp` · Flesh, tissue, Flesh::Governor, `tests/{separation,flesh,clearance,gait,transitions}.cpp`
+- Evidence: `src/npr/separation.hpp` · Separation::resolve, `src/npr/proxy.hpp`, `src/npr/body_proxies.hpp` · Proxies, `src/npr/fillet.hpp` · Fillet, `src/npr/sweep.hpp` · Sweep, `src/npr/flesh.hpp` · Flesh, tissue, Flesh::Governor, `tests/{separation,flesh,clearance,gait,transitions}.cpp`
 - User documentation with parameters, figures and open points: [ANIMATION.md](../../ANIMATION.md)
 
 ## Order of the stages
@@ -22,11 +22,11 @@
 
 ## Paw shape
 
-Verified the same way, 60/60 CTest. Evidence: `src/npr/model.hpp` · pad, limbAngle, Limb::point, `src/npr/rig.hpp` · PosedLimb, `src/npr/coat.hlsl` · coat, picture in `docs/art/paws.webp`.
+Verified the same way, 60/60 CTest. Evidence: `src/npr/model.hpp` · pad, limbAngle, Limb::point, `src/npr/posed_limb.hpp` · PosedLimb, `src/npr/coat.hlsl` · coat, picture in `docs/art/paws.webp`.
 
 - A paw wall that widens down to the ground, with painted toe lines and a thick ankle, reads as a hoof. The `pad` table is widest at height 9.8, rounds in below and leaves a slim wrist. `limbAngle` gives each toe three segments below ring 6, so the grooves in `Limb::point` have vertices of their own at no extra triangles.
 - Keep the front of the pad within 19 units of its centre. At 20 the seated paw enters the near keys (`workbench`, `handoff_journeys`). The table therefore grows backwards: depth 20 with its centre at -1.
-- Half width 20 is the limit set by the mouse. On the outermost key the pad reaches x=87.4, and the mirrored route passes at 117.7, so `Bench::mouseRest` must keep its 15-unit half width between them (102.5). A wider pad needs another route first.
+- Half width 20 is the limit set by the mouse. On the outermost key the pad reaches x=-87.4, and the route to the left passes at -117.7, so `Bench::mouseRest` must keep its 15-unit half width between them (-102.5). A wider pad needs another route first.
 - Slimming the wrist or hind instep further exposes a joint (`ik`) or folds the instep in a crouch (`posture`). The blend from pad to ankle in `PosedLimb` starts at `wrist-2` for that reason.
 - Toe lines must be judged at 400 px, the 100% desktop size. Lines that look right in a close-up vanish there. They fade out on the sole so that they do not cross the pads.
 
@@ -38,7 +38,7 @@ The clearance limit is 13 units, half a forearm. Exceptions name a clip and a re
 
 A jump exceeds any limit on joint speed. Skip `Workbench::aloft()` and `Scene::perched` in continuity checks; `tests/visit.cpp` covers them.
 
-To compare with an older revision, build its `tools/inspect.cpp` next to the current one and stack two `inspect video` outputs. Compare cost on a quiet machine and in turns, as a parallel build doubles the figures.
+To compare with an older revision, build its `tools/inspect.cpp` next to the current one and stack two `inspect video` outputs. Compare cost on a quiet machine and in turns, as a parallel build doubles the figures. For a pure refactor, hash the output instead: `turntable` in every mode, `inspect trace` on every clip and `inspect clear` are bit-identical between runs of one toolchain. Only debug 1 is not, because it draws the CPU time.
 
 ## Tuning
 

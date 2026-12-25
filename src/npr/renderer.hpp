@@ -22,7 +22,8 @@ class Renderer {
         // The floor is one opaque pass, so both cats shade it together.
         Shadows::Spot spots[10];
         float lit[4]{};
-        float jaw=0,green=0,pupil=0,pad=0;
+        float jaw=0,green=0,pupil=0,spark=0;
+        float wide=0,smile=0,wink=0,cross=0;
         Fur fur;
         Shadows::Spot hooks[2];
     };
@@ -126,8 +127,8 @@ public:
                                           nullptr,&groundPS));
         auto hold=compile("psHold","ps_4_0");
         require(device->CreatePixelShader(hold->GetBufferPointer(),hold->GetBufferSize(),nullptr,&holdPS));
-        static_assert(offsetof(Uniforms,spots)==32 && offsetof(Uniforms,fur)==224 &&
-                      offsetof(Uniforms,hooks)==336 && sizeof(Uniforms)==368);
+        static_assert(offsetof(Uniforms,spots)==32 && offsetof(Uniforms,wide)==224 && offsetof(Uniforms,fur)==240 &&
+                      offsetof(Uniforms,hooks)==352 && sizeof(Uniforms)==384);
         buffer(D3D11_BIND_CONSTANT_BUFFER,sizeof(Uniforms),nullptr,&camera);
         D3D11_RASTERIZER_DESC rs{};
         rs.FillMode=D3D11_FILL_SOLID;rs.CullMode=D3D11_CULL_BACK;
@@ -205,7 +206,7 @@ private:
     bool backdrop() const {return green && !into;}
     Uniforms uniforms(const View& view,const Posture& pose,int cat,const Shadows& shadows,
                       const Shadows* second=nullptr) const {
-        Uniforms u{view,pose.blink,pose.attention,pose.gazeX,pose.gazeY,{},{},pose.jaw,backdrop()?1.f:0.f,pose.pupil,0,green?forGreenScreen(breeds[cat].fur):breeds[cat].fur,{}};
+        Uniforms u{view,pose.blink,pose.attention,pose.gazeX,pose.gazeY,{},{},pose.jaw,backdrop()?1.f:0.f,pose.pupil,pose.eyes.spark,pose.eyes.wide,pose.eyes.smile,pose.eyes.wink,pose.eyes.cross,green?forGreenScreen(breeds[cat].fur):breeds[cat].fur,{}};
         for(int i=0;i<2;i++) u.hooks[i]=shadows.hook[i];
         for(int i=0;i<5;i++) {
             u.spots[i]=shadows.spot[i];

@@ -33,6 +33,9 @@ struct GestureTrace {
     uint64_t held=0,cooldown=0,candidateMs=0;
 };
 
+// One hand gives one answer per sample. In order: heart, pinch, thumbs up, peace,
+// fist, pounce or wave, beckon, push, high five, pet. Following a fingertip comes
+// last, because most of the others pass through a pointing hand.
 class Gestures {
     using Vec=npr::Vec;
 public:
@@ -49,16 +52,21 @@ private:
     int bends=0,direction=0,curlFace=0;
     bool bent=false,raised=false;
     float rest=0,trend=0; // finger angle when extended, recent palm scale
-    Vec origin{},anchor{};
-    float size=0,startHeight=0,stillWidth=0,extreme=0;
+    Vec anchor{};
+    float stillWidth=0,extreme=0;
+    // Recent open palms, smoothed. A push is judged against any of them, so it
+    // may start at any moment and does not have to fit a fixed window.
+    struct Palm {uint64_t ms=0;Vec at{},tips{};float scale=0,height=0;} recent[48],smooth;
+    int palms=0;
     static float norm(Vec a) {return std::sqrt(dot(a,a));}
     static float cosine(Vec a,Vec b) {return dot(a,b)/std::max(.000001f,norm(a)*norm(b));}
     Gesture pose=Gesture::None,sweep=Gesture::None;
-    uint64_t poseStart=0,sweepStart=0,sweepSeen=0,pounceUntil=0;
+    uint64_t pointStart=0,pointSeen=0;
+    uint64_t poseStart=0,poseSeen=0,sweepStart=0,sweepSeen=0,pounceUntil=0;
     Vec poseAnchor{},pairAnchor{},contactAnchor{},sweepAnchor{};
     float peak=0,low=0,sweepWidth=0;
-    int sign=0;
-    bool latched=false,pinched=false;
+    int sign=0,turns=0;
+    bool latched=false,pinched=false,following=false;
 
     static constexpr float smallest=.03f; // palm width in frame widths
 
@@ -92,6 +100,7 @@ private:
         side=0;
         pose=sweep=Gesture::None;
         pinched=latched=false;
+        pointStart=0;
         curlStart=openStart=still=stroke=0;
         raised=false;
     }
@@ -133,7 +142,7 @@ public:
             if(!opt.enabled[int(action)]) return {};
             if(trace) trace->candidateMs=candidateMs;
             if(action==Gesture::Push || action>=Gesture::Wave) pushCooldown=t+850;
-            if(action!=Gesture::Track) cooldown=t+850;
+            if(action!=Gesture::Track) {cooldown=t+850;pointStart=0;}
             return {action,{std::clamp((point.x-.5)*(opt.mirror?-3.:3.),-1.,1.),
                             std::clamp((point.y*f.aspect-.5)*3.,-1.,1.)}};
         };
@@ -160,11 +169,15 @@ public:
             return flex(i)<.35f && norm(p[i+3]-palm)<1.05f*w;
         };
         bool fist=folded(5) && folded(9) && folded(13) && folded(17);
+        // A raised thumb leaves the fingers looser than a fist does.
+        auto tucked=[&](int i) {return flex(i)<.72f && norm(p[i+3]-palm)<1.2f*w;};
         bool thumb=norm(p[4]-p[3])>.08f*w && norm(p[3]-p[2])>.08f*w;
         // Do not take the closed half of a beckon for a pose.
         const bool curling=curlStart && !others && t-std::max(change,curlStart)<900;
         // Touching tips meet in the image, while their depths often disagree.
-        pinched=!curling && thumb && norm(p[8]-palm)>.80f*w &&
+        // The other fingers tell a pinch from a fist whose thumb rests on the index.
+        const bool away=!tucked(9) || !tucked(13) || !tucked(17);
+        pinched=!curling && thumb && away && norm(p[8]-palm)>.80f*w &&
                 std::hypot(p[4].x-p[8].x,p[4].y-p[8].y)<(pinched?.45f:.32f)*w &&
                 norm(p[4]-p[8])<(pinched?.90f:.70f)*w;
         if(heart(f,p,w,other)) {
@@ -173,26 +186,33 @@ public:
         } else if(pinched && !fist) {
             shape=Gesture::Pinch;
             target=(p[4]+p[8])*.5f;
-        } else if(fist && thumb && !curling && p[2].y-p[4].y>.55f*w &&
-                  p[4].y<std::min(p[5].y,p[17].y)-.28f*w &&
+        } else if(tucked(5) && tucked(9) && tucked(13) && tucked(17) && thumb && !curling &&
+                  p[2].y-p[4].y>.40f*w &&
+                  p[4].y<std::min(p[5].y,p[17].y)-.52f*w &&
                   cosine(p[3]-p[2],p[4]-p[3])>.65f) shape=Gesture::ThumbsUp;
         else if(facing && index && straight(9) && folded(13) && folded(17) &&
                 norm(p[8]-p[12])>.46f*w) shape=Gesture::Peace;
         else if(fist && facing && !curling) shape=Gesture::Fist;
 
+        // One or two misread frames neither end a held pose nor let it answer again.
+        // A heart must stay joined throughout.
+        if(shape!=pose && pose!=Gesture::Heart && poseStart && t-poseSeen<=110) return {};
         if(shape!=pose) {pose=shape;latched=false;poseStart=0;}
         if(shape!=Gesture::None) {
+            // A beckoning finger that stays down was a fist. Count some of that time.
+            const auto down=curlStart && bent && shape==Gesture::Fist?std::max(change,t-250):t;
             sweep=Gesture::None;
             curlStart=openStart=still=stroke=0;
             raised=false;
+            poseSeen=t;
             if(!opt.enabled[int(shape)] || t<cooldown) {poseStart=0;return {};}
-            if(!poseStart || norm(palm-poseAnchor)>.3f*w ||
+            if(!poseStart || norm(palm-poseAnchor)>.4f*w ||
                (shape==Gesture::Heart && (norm(other-pairAnchor)>.3f*w ||
                                           norm(target-contactAnchor)>.3f*w))) {
-                poseStart=t;poseAnchor=palm;pairAnchor=other;contactAnchor=target;
+                poseStart=poseStart?t:down;poseAnchor=palm;pairAnchor=other;contactAnchor=target;
             }
             if(trace) trace->held=t-poseStart;
-            int delay=shape==Gesture::Pinch?120:shape==Gesture::Fist?550:360;
+            int delay=shape==Gesture::Pinch?180:shape==Gesture::Fist?480:360;
             if(!latched && t-poseStart>=delay*threshold) {
                 latched=true;
                 return cue(shape,target,t-poseStart);
@@ -200,7 +220,9 @@ public:
             return {};
         }
 
-        // Require an outbound leg and a reversal within a single time window.
+        // Require an outbound leg and a reversal within a single time window. A hand
+        // that settles after arriving also turns back once, so a small wave must
+        // turn twice.
         bool fast=index && !others;
         Gesture motion=fast?Gesture::Pounce:Gesture::Wave;
         // Fingertips also move when only the wrist swings.
@@ -208,22 +230,26 @@ public:
         if(!opt.enabled[int(motion)] || t<cooldown || (fast && t<pounceUntil)) sweep=Gesture::None;
         else if(!facing || (!fast && (!flat || (close && normal.y>=.48f && petZone)))) {
             if(t-sweepSeen>gap) sweep=Gesture::None;
-        } else if(sweepSeen=t,sweep!=motion || t-sweepStart>(fast?440u:1250u) ||
+        } else if(sweepSeen=t,sweep!=motion || t-sweepStart>(fast?440u:2300u) ||
                 std::abs(pos.y-sweepAnchor.y)>(fast?.42f:.55f)*w ||
                 std::abs(w-sweepWidth)>(fast?.18f:.25f)*w) {
-            sweep=motion;sweepStart=t;sweepAnchor=pos;sweepWidth=w;peak=low=pos.x;sign=0;
+            sweep=motion;sweepStart=t;sweepAnchor=pos;sweepWidth=w;peak=low=pos.x;sign=turns=0;
         } else {
-            float dx=pos.x-peak,travel=.85f*w*threshold;
+            float dx=pos.x-peak,travel=(fast?.85f:.72f)*w*threshold;
             if(!sign) {
                 peak=std::max(peak,pos.x);
                 low=std::min(low,pos.x);
                 if(peak-low>travel) {sign=pos.x==peak?1:-1;peak=pos.x;}
             }
             else if(sign*dx>0) peak=pos.x;
-            else if(sign*dx < -travel && t-sweepStart>=(fast?100u:220u)) {
+            else if(!fast && !turns && sign*dx < -travel) {turns=1;low=peak;peak=pos.x;sign=-sign;}
+            if(sign && (fast?sign*dx < -travel && t-sweepStart>=100:
+                        turns && t-sweepStart>=220 &&
+                        (std::abs(peak-low)>1.f*w*threshold || sign*(pos.x-peak) < -.5f*w*threshold))) {
                 sweep=Gesture::None;
                 curlStart=openStart=still=stroke=0;
                 if(fast) pounceUntil=t+2500;
+                else raised=true; // stopping with the hand up is not a high five
                 return cue(motion,pos,t-sweepStart);
             }
         }
@@ -248,8 +274,8 @@ public:
                     rest+=away*(away<0?1.f:.1f);
                 }
                 if(t-change>=85) {
-                    if(!bent && away>.78f*threshold) {bent=true;change=t;}
-                    else if(bent && away<.52f) {
+                    if(!bent && away>.66f*threshold) {bent=true;change=t;}
+                    else if(bent && away<.46f) {
                         bent=false;change=t;
                         if(++bends==2) {
                             if(trace) trace->bends=2;
@@ -263,27 +289,48 @@ public:
         if(trace && curlStart) {trace->bends=bends;trace->bent=bent;}
         if(!flat || !facing) {openStart=still=0;raised=false;}
         else {
-            // A push must grow in both projected dimensions without sweeping sideways.
-            float scale=std::hypot(p[5].x-p[17].x,p[5].y-p[17].y);
-            float height=p[0].y-p[9].y;
-            // An approaching palm is a push in the making, not a held one.
-            if(!openStart) trend=scale;
-            trend+=(scale-trend)*std::min(1.f,elapsed/200.f);
-            const bool growing=scale>trend*1.04f;
-            if(!openStart || t-openStart>750 || scale<size*.91f || norm(palm-origin)>.68f*w) {
-                openStart=t;origin=palm;size=scale;
-                startHeight=height;
+            Palm now{t,palm,(p[8]+p[12]+p[16]+p[20])*.25f,std::hypot(p[5].x-p[17].x,p[5].y-p[17].y),p[0].y-p[9].y};
+            if(!openStart) {
+                openStart=t;palms=0;
+                smooth=now;trend=now.scale;
             }
-            if(opt.enabled[int(Gesture::Push)] && t>=pushCooldown && t-openStart>=120 && scale>size*(1+.21f*threshold) &&
-               height>startHeight*(1+.14f*threshold)) {
-                auto span=t-openStart;
+            const float blend=std::min(1.f,elapsed/90.f);
+            smooth.ms=t;
+            smooth.at=smooth.at+(now.at-smooth.at)*blend;
+            smooth.tips=smooth.tips+(now.tips-smooth.tips)*blend;
+            smooth.scale+=(now.scale-smooth.scale)*blend;
+            smooth.height+=(now.height-smooth.height)*blend;
+            trend+=(smooth.scale-trend)*std::min(1.f,elapsed/350.f);
+            // An approaching palm is a push in the making, not a held one.
+            const bool growing=smooth.scale>trend*1.04f;
+            // A push must grow in both projected dimensions without sweeping sideways.
+            if(opt.enabled[int(Gesture::Push)] && t>=pushCooldown) for(int i=0;i<std::min(palms,48);i++) {
+                const auto& then=recent[i];
+                const auto span=t-then.ms;
+                if(span<120 || span>1100 || smooth.scale<=then.scale*(1+.21f*threshold) ||
+                   smooth.height<=then.height*(1+.14f*threshold) || norm(smooth.at-then.at)>.5f*w) continue;
                 openStart=still=0;raised=true;return cue(Gesture::Push,palm,span);
             }
-            if(!still || growing || norm(palm-anchor)>.15f*w || std::abs(w-stillWidth)>.12f*w) {
-                anchor=palm;still=t;stillWidth=w;
+            recent[palms++%48]=smooth;
+            // A high five rests. Neither a slow wave at its turning point nor a
+            // hand that starts to move again does.
+            float left=smooth.tips.x,right=left;
+            bool resting=true;
+            for(int i=0;i<std::min(palms,48);i++) {
+                const auto& then=recent[i];
+                const auto age=t-then.ms;
+                if(age>950) continue;
+                left=std::min(left,then.tips.x);right=std::max(right,then.tips.x);
+                if(age<=140 && norm(smooth.tips-then.tips)>.12f*w) resting=false;
+            }
+            if(right-left>.65f*w) resting=false;
+            // Nor does a hand that has just let go of another pose.
+            if(poseSeen && t-poseSeen<1500) resting=false;
+            if(!still || growing || norm(smooth.at-anchor)>.25f*w || std::abs(smooth.scale-stillWidth)>.12f*w) {
+                anchor=smooth.at;still=t;stillWidth=smooth.scale;
             }
             if(trace) trace->held=t-still;
-            if(opt.enabled[int(Gesture::Five)] && !raised && t>=cooldown && t-still>=520*threshold) {
+            if(opt.enabled[int(Gesture::Five)] && !raised && resting && t>=cooldown+(cooldown?400:0) && t-still>=520*threshold) {
                 raised=true;return cue(Gesture::Five,palm,t-still);
             }
         }
@@ -298,8 +345,21 @@ public:
                 if(span>=360) return cue(Gesture::Pet,palm,span);
             }
         }
-        if(index && !others) return cue(Gesture::Track,p[8]);
-        return {};
+        // Pointing: the finger reaches out and the thumb is not closing in on it.
+        const bool pointing=index && !others && t>=cooldown && norm(p[8]-palm)>1.5f*w &&
+                            std::hypot(p[4].x-p[8].x,p[4].y-p[8].y)>.8f*w;
+        if(pointStart && t-pointSeen>110) pointStart=0;
+        if(!pointing) return {};
+        if(!pointStart) {pointStart=t;following=false;}
+        pointSeen=t;
+        if(t-pointStart<300 || busy(t)) return {};
+        following=true;
+        return cue(Gesture::Track,p[8]);
+    }
+    // Another gesture is under way, so a pointing finger may belong to it.
+    bool busy(uint64_t t) const {
+        return (curlStart && (bent || (bends && t-change<900))) || (sweep!=Gesture::None && sign && !(sweep==Gesture::Pounce && pointStart && (following || t-pointStart>=500))) ||
+               (pose!=Gesture::None && poseStart && !latched) || stroke;
     }
     bool joined() const {return pose==Gesture::Heart;}
     // The other hand has just answered. Share its cooldown, and wait for this
@@ -364,6 +424,9 @@ public:
             if(i && hands[0].detector.joined()) hands[1].detector.defer(hands[0].detector);
             else cue[i]=hands[i].detector.sample(view[i],opt,close,trace?&seen[i]:nullptr);
         }
+        // Neither does one hand follow while the other is in the middle of something.
+        for(int i=0;i<2;i++)
+            if(cue[i].action==Gesture::Track && present[1-i] && hands[1-i].detector.busy(f.ms)) cue[i]={};
         auto rank=[&](int i) {
             return cue[i].action==Gesture::None?0:cue[i].action==Gesture::Track?1:2;
         };
