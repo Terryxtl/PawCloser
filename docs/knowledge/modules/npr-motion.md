@@ -1,0 +1,106 @@
+# 3D motion scheduling
+
+- Status: verified on Linux (C++17, Release). Windows menu wiring inspected only.
+- Last verified revision: 67bcba05bef378d158660b571d691415058d0838
+- Evidence: `src/npr/motion.hpp` · Animator::dispatch, acknowledge, tick, advance, active
+- Callers: `src/windows.cpp` · menu, run and `tools/turntable.cpp` · main
+
+## Contract
+
+The menu check mark follows `target()`. Only `dispatch()` changes `playing()`. The latest manual choice disables automatic cues. A demo restart requests Sit and starts its clock after the return to Hold. Breath, blink and tail accents retain their mode until the boundary.
+
+Transition ends after the weight shift and destination contacts. Crawl entry is distinct from a stride. A running stride exits through Brake with all four paws supporting the body. Keep the final swing short enough to land before phase wrap. The host must continue ticking while a request is pending or a segment is still running.
+
+`completed()` is a one-physics-tick flag. A render frame may span several ticks, so use a 240 Hz replay to inspect completion order. At exact tick boundaries the interpolated pose trails the physics state by one tick.
+
+## Skinning and feedback
+
+`src/npr/motion.hpp` · `select` and `cycle` can start a cue before dispatch. The independent springs affect only ear geometry and the eye material. Keep ticking until they settle even on a seated hold. Compare the body separately from these channels during an interruption.
+
+`src/npr/skeleton.hpp` · `bones::weights` uses the same chains as `Skeleton::skin`, `Ears::point` and `TailBend` in `src/npr/rig.hpp`. The spine blends offsets from the folded neutral profile. A seated-only reference flattens the low waist and fails `posture` silhouette checks.
+
+## Limb targets and skin
+
+`src/npr/motion.hpp` · `Animator::articulate` samples swing and clearance after all four feet move. `advance` interpolates the channels at render time. To author a separate reach, edit the returned Posture before deformation. Feet 0–3 are fore left, fore right, hind left, hind right. The requested sole is 12 units below the forepaw target or 11 below the hind target. `PawControl` uses radians. Each paw has four toe channels in increasing local X order, including the right paw.
+
+`src/npr/ik.hpp` · `LegIK` solves in model space. The hind chain combines the femur and metatarsus into a virtual link at a controlled angle, solves the triangle against the tibia and separates the two vectors again. Both hip sockets share the correction from `pelvisCap`. `hockAngle` combines the authored bias with reach-dependent folding. The length ratios 65/70 and 61/65 are checked against the [segment measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC4137248/) documented in NPR.md. `limited` reports a positional correction. Use the resolved `sole` for compression and shadow falloff. `src/npr/contact.hpp` projects it onto Y=0 even during swing.
+
+`src/npr/rig.hpp` · `PosedLimb` records anatomical joints, then `shapeLeg` places the rings in all three coordinates with spacing for deep folds. Keep the rotational blend below legRows[3] so the rotating paw cannot pull the surface off the hock or forearm. In `src/npr/skeleton.hpp`, `leg(i)+6` is the sole and `toe(i,j)` branches from the pad at `leg(i)+5`. Toe weights depend on ring and angular position. Keep the bottom four rings independent of shoulder reach or the planted tips slide as the torso passes them.
+
+**High five** (Windows x64 Release, `0d3174a` plus uncommitted high-five changes). The floor limb in `src/npr/rig.hpp` · PosedLimb::shapeLeg orders its rows by height. A wrist above the elbow violates that constraint. For a presented paw, LegIK changes the elbow pole and accounts for the seated socket, then PosedLimb::raisedArm orients the sections along the solved arm. Blend before the wrist passes shoulder height. `tests/ik.cpp` · highFive checks fixed lengths at 240 Hz and joint containment at 60 Hz for both sides, two targets and both locations.
+
+## Soft trunk and resting poses
+
+- Status: verified on Windows x64 LLVM-MinGW Release, `0d3174a` plus uncommitted posture changes, 29/29 CTest and offline renders. Art review pending.
+- Evidence: `src/npr/spine.hpp` · Spine, `src/npr/rig.hpp` · Settle, deform, TailBend, `src/npr/behavior_pose.hpp` · Den, behaviorPose, `src/npr/route.hpp` · Route::carryWeight, `tests/behavior_pose.cpp`, `tests/idle.cpp`
+
+`Spine` maps a point by its station (0 pelvis, 20 neck). Ribs, shoulder blades, hips and neck share the map, so twist, bend, squash and slouch reach the joints while planted paws stay fixed. `squash` lowers the shoulders and leaves little room for a paw lift. Check `LegIK::limited` when combining them.
+
+**Seated height is settled.** A seated trunk and forelegs shortened by 15% (two heads tall) were built, passed 61/61 and were withdrawn on 2026-12-25: the owner disliked the look. Do not shorten the body again to make the cat cuter. If proportions are ever revisited, `squash` alone fails, because full-length forelegs then fold into the chest and face. The bones, the seated thresholds in LegIK, grooming, crouches and the high five all have to change with the trunk.
+
+`Settle` handles `coil` and `bodyRoll` after the limbs are solved. It carries the paws with the trunk, so the planted-contact test does not apply. `tests/behavior_pose.cpp` checks the lowest mesh point against the floor instead. The floor offset comes from the torso only. The tail is built after grounding because its links lie on the floor.
+
+`Den` turns the lying cat aside so its body is visible from the front. Each paw takes two steps with at least two paws down. `Stage::compose` recentres on the settled body, so check all five camera angles after changing its origin.
+
+`Route::carryWeight` is a set of cosines over the stride phase, so it does not vanish at whole strides. Forcing it to zero there stops the body once per stride and reads as mechanical. Pass a strength that is continuous across the join: `Route::gait` fades it at a stop, and `Route::pivot` blends from the walking value to its own. A step in the strength fails `workbench` with "head lead jump".
+
+`coat.hlsl` compiles as HLSL and as C++. Avoid `saturate` and scalar `lerp`. A new uniform needs `Uniforms`, its size assertion, `turntable.hlsl` and the `tools/turntable.cpp` call.
+
+## Verification
+
+Run `ctest --test-dir build -R "posture|skinning|ik" --output-on-failure` after building. In `tests/posture.cpp`, scheduling and interrupt passed for all 12 directions, first and steady strides, braking, and multi-rate replay. In `tests/skinning.cpp`, binding, contacts and response passed, including a stationary wakeup and return to sleep. In `tests/ik.cpp`, fixed lengths and bend directions passed at 240 Hz, along with 320 limit cases and isolated mesh responses for all 16 toes. `LimbVolumes::verify` also checks 16 internal points in 3,200 deformed samples (demo, transitions at 60 Hz and extreme poses). Ray-cast against each leg separately. A whole-body test misses joints hidden in the torso, and fixed lengths alone do not constrain the skin. See [the interruption reel](../../NPR.md#interrupts) to reproduce the manual input trace.
+
+## Limb clearance and grooming
+
+- Status: verified on Windows x64 LLVM-MinGW Release, `0d3174a` plus uncommitted motion changes, 39/39 CTest and offline renders. Art review pending.
+- Evidence: `src/npr/ik.hpp` · PawFrame, LegIK, `src/npr/rig.hpp` · HeadFrame, PosedLimb::raisedArm, deform, `src/npr/model.hpp` · TongueShape, `src/npr/behavior_pose.hpp` · lap, carry, `src/npr/workbench.hpp` · interact, `tests/behavior_pose.cpp` · grooming, `tests/workbench.cpp` · follow
+
+**Foreleg frame.** With `tuck`, LegIK solves the foreleg in the yaw of the chest. Solving it in the hip frame makes the inside leg cross the midline as soon as the chest leads a turn. Measure fore widths in that frame too, or correct poses fail as crossed paws.
+
+**Passing legs.** Thighs and elbows clear each other through the pole opening in LegIK and the outward swing in `Route::place`. Slimming the thigh skin helps less. Its envelope can only move about 20 units before `ik` reports a joint outside its limb.
+
+**Raised paws.** The path matters more than the target. A paw lifted at full speed from the seated rest drags the forearm through the folded thigh. `interact` starts and ends the lift slowly, which also keeps `gestures` · "reach before bracing" satisfied. An extra forward offset failed that check. The pad may only turn over once the wrist clears the belly.
+
+**Grooming.** `carry` holds the paw in head space through `HeadFrame`, so it follows the nod of each lick. `HeadFrame` is shared with `deform`; do not repeat the head transform. `PawControl::groom` lowers the elbow pole and limits the wrist fold. The tongue rests inside the skull and is driven by `Posture::tongue` and `lick`. It needs an open `jaw`. A new `lick` curve must be periodic, or the head jumps between laps.
+
+**Paws off the floor.** Even when the trunk is rolled, a paw target below 12 (fore) or 11 (hind) counts as `limited`, because LegIK clamps the sole to the floor before `Settle` carries it.
+
+**Turns.** `Route::turned` eases the hips while the chest and head sample it ahead of time. Right turns wait longer because the inside forepaw lifts last. After changing `pivotTicks` or `turnSteps`, resample the named frames in `tools/bench_views.hpp`; the `npr` pixel checks assume a specific pose there. `Handoff::quarter` must equal `turnSteps(0)`.
+
+To look for clipping, use `inspect clear` and the clearance test described in [limb contact](limb-contact.md#judging-a-change). They judge the drawn skin, after the solver and the soft tissue.
+
+## Workbench contacts
+
+- Status: outbound and return strides, turns and silhouette verified locally on Linux GCC 14.2, working tree based on `3bde3d5` (uncommitted at verification). Windows WARP and desktop presentation need separate checks.
+- Earlier Windows verification: [9f4f11f15808aa5eedde330272ed89c8b1bb62e8](https://github.com/Terryxtl/PawCloser/actions/runs/50234371852)
+- Evidence: `src/npr/workbench.hpp` · Bench, Route::sample, Route::pivot, Workbench::travel, `src/npr/stage.hpp` · Stage::compose, `tests/workbench.cpp` · path, cadence, finishStride, redirects, replay, interrupts
+
+**Seated arm clearance** (Windows x64 Release, `0d3174a` plus uncommitted P2 and IK changes, CTest 17/17). `src/npr/ik.hpp` · LegIK raises and advances the seated shoulder socket after resolving the sole and before solving the two links. Fade with chest extension so the quadruped gait is unchanged. `tests/workbench.cpp` · armClearance checks the front arc of both arms from wrist through socket against the maximum Z of the torso and folded thighs during seated replay. The original hovering pose had a −11.00 unit gap before the shoulder correction. This is a front-surface visibility check, not a requirement for the shoulder and torso volumes to be disjoint. Joint containment alone missed the occlusion.
+
+**Idle support** (Windows x64 Release, `0d3174a` plus uncommitted P2 and floor-rest changes). In `src/npr/workbench.hpp`, Route::sample shares the seated anchors (±26, 12, 56) with the start of a rise. Forepaw targets sit 12 units above the sole; keep the full toe envelope behind the near case edge at Z=77. Workbench::tick and work lift before reaching, bridge short gaps, and finish withdrawal during a beckon without delaying the route. Keep the mouse clear of the wide pad on the outer keys. `tests/workbench.cpp` · restingPaws checks the deformed mesh, floor anchors, key and mouse transitions; `tests/desk_input.cpp` · typing checks both soles after bursts at six rates.
+
+The desktop workbench has its own 240 Hz controller. The turntable's Animator still owns the four posture modes. The workbench takes head and eye cues and the time of a call from `src/motion.hpp` · Attention, starts strikes from Phrase and finishes active keys before leaving. Walk requests change direction at full-stride boundaries. Sample the exact boundary when testing completion, as a screen frame can span it.
+
+On approach, Route::track interpolates the knots of `marks` or `home`, and `Route::pace` names the knot below the hips after each stride. Two strides lead to the side of the desk and two lead back. The jumps and the peek over the taskbar are in [the visit entry](taskbar-visit.md). Route::strideTicks uses the departure node, increasing from 0 outbound and decreasing from Route::count on return. The totals are 448 and 364 ticks. Route::trackWidth and trackDepth index landings, not path knots. Recheck both when changing a bend. For interior landings, sample the track at the midpoint of the upcoming stance. Convert the shared `src/motion.hpp` half-cycle intervals to full strides before computing both the swing and the anchor. The forepaw lifts before the same-side hind paw lands. All four paws settle before each half-cycle ends. Check IK limits through the whole turn, as a valid landing alone does not guarantee a reachable stance. Workbench uses its own heading, gaze spring and tail delay. Its eight-second call includes outbound travel. Workbench::beckon adds the remaining step and necessary turn time for calls made on the way back.
+
+**Gait verification** (Windows x64 Release, `0d3174a` plus uncommitted motion changes, 19/19 CTest). `Route::place` applies `pawLift` to height only. `Route::carryWeight` needs all four clearances and runs only on floor strides and pivots. Apply `Posture::hipShift` to the trunk, hind sockets and tail base together. `tests/workbench.cpp` checks the early apex, every landing, all pivot joins and redirects during turns, jumps and strides. The WARP test checks that one iris remains visible at the pivot sample.
+
+Workbench::travel stores node as the number of completed outbound strides. On the home track the matching index is count minus node. The last tick still samples the old move. Advance node only when dispatching its successor. A turn is atomic even when it spans multiple small steps. At the desk, unwrap both the heading and pad angles by the same revolution to avoid spinning a paw. After the last home stride `Move::Settle` turns and sits in one move. `TurnOut` at node 0 only serves a call, and `Sit` only follows an interrupted departure.
+
+Route::footprint and Step::support set the world position and yaw of each landing. Route::pivot uses the exact prints from both tracks at its endpoints. Preserve the depth stagger during the pivot so the inside pad clears its partner. Variable return strides and the `Route::pivotTicks` turn cycle share the outbound four-beat fractions. Check both directions at every node with path, then exercise actual requests with redirects. Use `turntable --return 140 0 90` for the complete return. The shared 25-second replay changes its mind mid-return.
+
+`PawControl::tuck` blends each limb into its narrow stance during the first swing. A shared body clock would resize one pad while it still bears weight. `tests/workbench.cpp` · path checks all 16 toe anchors, left/right clearance, mean track width and elbow/stifle spread. Width is measured across a paw pair in the current body frame throughout travel. Every landing has its own width and depth.
+
+`src/npr/rig.hpp` · Trunk takes the mean of the four tuck weights for the workbench and the drive weight for crawling. That weight only damps the ribs' breathing. The trunk no longer narrows in a gait: next to the seated pear a slimmer walk read as a smaller cat (55% of the seated trunk volume, now 79%). `extendedControls` in `src/npr/model.hpp` sets the width of every four-legged and prone pose, and Trunk deepens the middle sections by up to 15% with the lift of the hips and shoulders. Foot targets stay independent. `tests/posture.cpp` · bulk compares the trunk volumes; keep the waist below 90% of the chest when widening. `tests/workbench.cpp` · replay measures the lateral span of the deformed chest in body space before camera rotation. `tests/posture.cpp` · silhouette checks the crawl separately from prone and standing poses.
+
+**Turning into the seat** (Windows x64, `0d3174a` plus uncommitted changes, `workbench` · seating, `separation`, `transitions`, `clearance`, `handoff`). `Route::settle` moves the rump along the floor and turns the body over it. The forepaws land first, the hind paws step straight to the seated anchors, and the rump sinks while the hips still turn. Public dog motion capture (AI4Animation) shows 7 to 25 degrees left when the rump is halfway down. No measurement of cats was found. The prints, hop times and `Seating` windows depend on one another, so retune them together with a random search against the IK limits. Include the idle weight shifts, which grow with `1 - depart`, and the movement after `Separation::resolve`. Without the first a breed with another pace hit an IK limit, without the second a stifle jumped 7 units in one tick. `Handoff` shares the move.
+
+The last stride home does not come to rest. `Route::carry` is the speed at the join in units per tick, shared by the end of `track`, the start of `settling`, `Handoff::along` and the glide of a called-off turn at node 0. `Route::lead` turns the head and chest during that stride, at a negative time. Changing `carry` or the last knots of `home` moves the body relative to its prints, so recheck the stride, the track width (41) and the turn at node 0 as well as the seat. The body swings up to 20 units past the seat, and `Sill::room` makes way for it.
+
+**Leaving the seat at a shift change** (Windows x64, `0d3174a` plus uncommitted changes, `handoff` · leaving, geometry). `Route::leave` turns the resident while it rises and hands over to `Handoff::walk` half a stride in, at the constant speed `marchStride / marchTicks`. The second prints are the ones `march` gives for that stride, so `leaving.away`, `marchStride` and the prints must change together. The exit has enough strides (`exitSteps`) to last until the change is over. At x 520 a cat that stops is still at the edge of the picture from an oblique view. Tune against `Handoff::sample`, not `leave` alone, because the greeting and the idle weight shifts are still fading out as the first paw lifts. Only the resident uses it: an ordinary departure still stands up with `Route::sample` and starts its walk from rest.
+
+The turntable crawl uses Animator::landing and drive instead. Keep the low pelvis clear of the lifted hock with the shared lift in LegIK::pelvisCap. Run posture for the lateral swing envelope, skinning for toe slip and ik for folded joint containment, including extreme inputs.
+
+Bench uses world coordinates. For stepping, interpolate the old and new **world** anchors before Placement::local, and compensate for root yaw with PawControl::anchorYaw. Keep support height separate from ground clearance. The pad compresses against the raised contact and its rim clears the surrounding keys. Stage::compose applies camera framing only after deform. Use stage.cat for skinning and stage.batch for drawing the assembled scene. The extra vertices are rigid props without bone weights.
+
+Run the workbench test and export `turntable --bench 140 0 90` as described in [NPR.md](../../NPR.md#workbench). The Linux test verifies all eight contacts, mouse and edge anchors, stride drift and six replay rates. `cadence` measures lift and landing independently at 240 Hz and compares successive world prints of the same paw. See [walk timing](../../NPR.md#走近时的四拍慢步). The input is `tools/reel.hpp` · Performance.

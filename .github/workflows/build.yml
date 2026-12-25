@@ -1,0 +1,33 @@
+name: Prototype
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release
+      - name: Build the settings window
+        if: runner.os == 'Windows'
+        run: cmake --build build --config Release --target panel
+      - run: cargo test --locked
+        if: runner.os == 'Windows'
+        working-directory: panel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: PawCloser-Windows-x64
+          path: |
+            build/Release/PawCloser.exe
+            build/Release/PawCloserPanel.exe
+          if-no-files-found: error
+          retention-days: 14

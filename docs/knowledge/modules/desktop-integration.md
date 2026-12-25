@@ -1,0 +1,51 @@
+# Keyboards, languages, displays and streaming
+
+- Status: verified on Windows x64 with LLVM-MinGW and MSVC, portable parts with GCC 15. One 100% display only. Mixed-DPI displays, hotplug, OBS itself, ISO/JIS hardware and a real sign-in are unverified.
+- Last verified revision: `0d3174a` plus uncommitted P6 changes
+- Evidence: `src/board.hpp` · Board::of, find, like, `src/text.hpp` · PAW_TEXT, tr, `src/screens.hpp` · Perch, regrip, `src/screens_win.hpp` · listScreens, `src/keymap_win.hpp` · usualStandard, keyNames, `src/integration_menu_win.hpp` · setCapturable, `src/startup_win.hpp` · Startup, `src/windows.cpp` · settle, keepSpot, drag, furnish, integrate, `tests/board.cpp`, `tests/text.cpp`, `tests/settings_win.cpp`, `tests/cats_win.cpp`
+
+## Keyboards
+
+Nine boards share one case, so routes, paws and camera never change. Only pitch and row depth do. A cap ID is an index into its own board: never carry one across `Workbench::setBoard`, and call `DeskInput::clear` first. Extended scan codes are `0x100 | scan`, Pause is `0x145`.
+
+`Board::like` replaces a missing key with the nearest cap that is not closer to the centre line. Closer caps make the anonymous pads unreachable. After any size change run `board_test`, which strikes every cap on every board.
+
+Windows reports the input language, not the shape of the keyboard. `usualStandard` is a guess and the menu must keep a manual choice. `keyNames` maps scan codes once per layout. Do not query names or key state per keystroke.
+
+## Text
+
+Every visible line goes through `tr(Text::id)`. The table fails to compile if a language is missing. Languages are saved as numbers, so append only. `text_test` checks placeholders, tray and balloon length limits, ampersands and leftover Han characters. In a menu, `&` is an accelerator.
+
+## Displays
+
+The process is Per-Monitor V2. `Perch` stores the window's bottom right corner as a fraction of each display, keyed by the device interface path, because `\\.\DISPLAY1` names move when a cable does. An unplugged home is kept, not rewritten: only a drag, the display menu or the tray reset may change it. `settle` must be safe to repeat, since display, DPI and work area messages arrive in bursts. Skip it during a drag and during benchmarks, which keep raw pixels.
+
+While dragging, the pointer picks the DPI. Using the window rectangle makes a growing window flip between two displays.
+
+## Window sides
+
+- Evidence: `src/npr/stage.hpp` · Stage::extent, Footprint, `src/desktop_win.hpp` · keepColumns, `src/windows.cpp` · App::trimSides, `tests/baseline.cpp` · footprint, `tests/desktop_win.cpp`
+
+The picture stays 400 × 340 logical pixels, because lying cats reach column 391 and a shift change uses all of it. A window region keeps only the columns in use: 60 to 320 for the default cat at the desk. It widens at once and narrows after 45 frames. Clicks beside it reach other windows without polling the pointer. The region also clips the DirectComposition picture, so anything new that is drawn on the desk must be counted in `Stage::extent` or `Graphics::extent`. Window coordinates and saved spots do not change. Streams and benchmarks keep the full window.
+
+## Streaming
+
+The window has WS_EX_NOREDIRECTIONBITMAP, so BitBlt capture is empty. Windows.Graphics.Capture returns real alpha. OBS also skips tool windows, hence `setCapturable`. WS_EX_NOACTIVATE is what keeps the cat off the taskbar then.
+
+Green screen output must be opaque everywhere, including antialiased edges. Pushing single pixels away from the key left green irises blotchy. `forGreenScreen` swaps the whole eye palette instead, and `awayFromGreen` only handles the rest.
+
+## Startup and settings
+
+The Run registry value is the only record. Task Manager disables an entry through StartupApproved, where an odd first byte means off. Tests pass their own registry root. Settings are version 7 and read 1 to 7.
+
+## Installer
+
+- Evidence: `packaging/installer.nsi` · quit, closeCopy, `tests/installer.ps1`, `CMakeLists.txt` · installer target
+
+The app and `PawCloserPanel.exe` always ship together (owner, 2026-12-25). Packaging must not require Rust: without Cargo the target takes a ready-made panel from beside `PawCloser.exe`, and `installer.nsi` stops when there is none. Only gestures are optional. NSIS `File` needs backslash paths, so CMake passes SHELL_PATH. All copies share one window class: match the process image before posting WM_CLOSE. The uninstaller deletes by name and never recursively, because users may keep a Python vision pack in the same `vision` folder. Add each new gesture file to the install list, the delete list and the count in the test. An upgrade waits for vision_worker.exe as well as the program, since the job kills it asynchronously. The test uses the real Start menu and Run key, so keep it out of CTest and keep its refusal when PawCloser is installed. To test on such a machine, run copies of the script and test with the uninstall key, shortcut and Run value renamed. Clean systems and downgrades are unverified.
+
+## Building with MSVC
+
+MSVC rejects a string literal over 16 KB (C2026), while Clang and GCC accept it. `src/npr/shader.hpp.in` therefore uses one literal per HLSL file. `coat.hlsl` is about 15 KB: split it before it passes 16,380 bytes, as was done with `hair.hlsl`. A new HLSL file also goes into `CMakeLists.txt`, `shader.hpp.in` and `tools/frame.hpp`. Build with Visual Studio before pushing, because Windows CI does.
+
+`ctest --test-dir build -j 16 -R "board|text|settings_win|desktop_win|cats_win|desk_input"`. Sheet of all boards: `turntable --boards 100 35`, raw RGB at 1200 × 1020.

@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>PawCloser [waiting]</title>
+<style>
+  body { max-width: 34rem; margin: 10vh auto; padding: 1rem; font: 18px system-ui }
+  label { display: block; margin: 2rem 0 }
+  input { width: 100%; padding: .6rem; border: 1px solid #888 }
+  input:focus { outline: 3px solid #086558 }
+</style>
+<h1>PawCloser · Browser check</h1>
+<p>Keep this window focused. No typing or clicking is needed.</p>
+<form autocomplete="off">
+  <label>Username<input id="plain" readonly autocomplete="username"></label>
+  <label>Password<input id="secret" type="password" readonly autocomplete="current-password"></label>
+</form>
+<p id="status">Waiting for focus…</p>
+<script>
+  const statusLine = document.querySelector("#status");
+  if (location.hash === "#login")
+    for (const field of document.querySelectorAll("input")) field.readOnly = false;
+  // Editable login controls, but never accept, submit or inspect any input.
+  document.addEventListener("submit", event => event.preventDefault());
+  document.addEventListener("beforeinput", event => {
+    event.preventDefault();
+    cancel();
+  });
+  let cancelled = false;
+  function cancel() {
+    cancelled = true;
+    document.title = "PawCloser [cancelled]";
+    statusLine.textContent = "Focus changed. Check cancelled.";
+  }
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function hold(field, ms) {
+    field.focus();
+    if (!document.hasFocus() || document.activeElement !== field) return cancel();
+    field.addEventListener("blur", cancel);
+    await delay(ms);
+    field.removeEventListener("blur", cancel);
+  }
+  async function run() {
+    window.addEventListener("blur", cancel);
+    const steps = [["cold", "plain"], ["plain", "plain"], ["password", "secret"],
+                   ["resume", "plain"], ["click", "secret"]];
+    for (const prefix of ["rapid", "later"])
+      for (let i = 0; i < 6; ++i)
+        steps.push([prefix + i, i % 2 ? "secret" : "plain", 900]);
+    steps.push(["during", "secret", 900], ["queued", "secret", 900], ["leaving", "plain", 900],
+               ["early_exit", "plain", 900], ["next_frame", "secret", 900], ["late_frame", "secret", 900],
+               ["stale", "plain"], ["recover", "plain"]);
+    for (const [stage, id, duration = 1800] of steps) {
+      if (cancelled) return;
+      const field = document.getElementById(id);
+      const marker = "PawCloser [" + stage + "] ";
+      const other = document.getElementById(id === "plain" ? "secret" : "plain");
+      const shortRace = ["next_frame", "early_exit", "late_frame"].includes(stage);
+      if (shortRace || ["during", "queued", "leaving"].includes(stage)) {
+        // The probe sends while the other field has focus. Report the actual
+        // switch separately so a late packet cannot pass the race check.
+        const due = Date.now() + 500;
+        const previous = hold(other, shortRace ? 480 : 500);
+        if (cancelled) return;
+        document.title = marker + (-due);
+        await previous;
+        // Nested timers can be clamped to 4 ms, wider than the valid
+        // next_frame window. Yield between checks near the deadline.
+        if (shortRace) {
+          while (!cancelled && Date.now() < due) {
+            if (document.activeElement !== other) return cancel();
+            if (due - Date.now() > 5 || !window.scheduler?.yield) await delay(1);
+            else await scheduler.yield();
+          }
+        }
+        if (cancelled) return;
+      } else if (stage.startsWith("rapid") || stage.startsWith("later")) {
+        // Chromium can delay title updates by ~200 ms. Announce the target
+        // in advance, then report the actual focus time independently.
+        const due = Date.now() + 500;
+        document.title = marker + (-due);
+        await delay(420);
+        if (cancelled) return;
+        for (let i = 0; i < 4; ++i) {
+          await hold(i % 2 ? other : field, due - (3 - i) * 20 - Date.now());
+          if (cancelled) return;
+        }
+      }
+      const held = hold(field, duration);
+      if (cancelled) return;
+      document.title = marker + Date.now();
+      statusLine.textContent = "Checking " + stage + "…";
+      await held;
+    }
+    if (!cancelled) {
+      document.title = "PawCloser [done]";
+      statusLine.textContent = "Finished. You can close this window.";
+    }
+  }
+  if (document.hasFocus()) run();
+  else window.addEventListener("focus", run, { once: true });
+</script>

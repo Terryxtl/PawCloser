@@ -1,0 +1,7 @@
+# Cargo reads this from the working directory, so build inside panel/.
+# The static runtime spares users the Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[build]
+target-dir = "../build/panel"

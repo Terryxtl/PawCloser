@@ -1,3 +1,22 @@
 # PawCloser project knowledge
 
-Shared, evidence-backed knowledge for all coding agents. No module facts have been verified or recorded yet. Add links to durable entries as discoveries are verified; use the canonical progressive-project-learning skill for the entry format and maintenance rules.
+- [3D motion and skinning](modules/npr-motion.md) — menu selection, transition boundaries, crawl exit, eye and ear cues, four-limb IK, proportions and joint containment, paw and toe controls, skin weights, floor contacts and tests.
+- [3D workbench](modules/npr-motion.md#workbench-contacts) — world anchors, prop heights, return turns, scheduling and the replay.
+- [Visit to the taskbar](modules/taskbar-visit.md) — jumps, climb and peek, desk and cat layers, picture margins, offset timing, route retuning.
+- [Soft trunk and resting poses](modules/npr-motion.md#soft-trunk-and-resting-poses) — spine map, settled seated height, curl and roll, floor contact, gait sway and the shared shader.
+- [Limb clearance and grooming](modules/npr-motion.md#limb-clearance-and-grooming) — passing legs, raised paws, tongue contact, chest-led turns and clipping checks.
+- [Face shape and pupils](modules/face.md) — skull profile limits, eye placement, pupil goals and dynamics, checks.
+- [Fur and soft light](modules/fur.md) — hair lattice, frayed markings, wrap light and outline, haunch and tail limits, GPU cost.
+- [Limb contact and soft tissue](modules/limb-contact.md) — separation solver, mesh sweep, XPBD cage, fillet, paw shape and toes, style knobs, clearance limits and the review tool.
+- [3D desktop validation](testing/desktop.md) — framing, WARP checks, adapter retry, frame timer and hybrid GPU measurements.
+- [Camera and gestures](modules/vision.md) — local worker, opt-in lifetime, recognition, responses and hardware-independent tests.
+- [P3 field measurements](modules/vision.md#field-measurements) — trial grouping, native preview, timing boundaries and process tree sampling.
+- [Autonomous behavior](modules/autonomy.md) — scheduler ownership, atomic leaves, interruption, quiet defaults, rests and naps, seeded variation, idle life, standby pacing and the 30-minute replay.
+- [Cats, shift changes and music](modules/cats-music.md) — breed parameters, two-cat timeline, console contacts, beat tracking and loopback rules.
+- [Desktop integration](modules/desktop-integration.md) — nine keyboards, translations, per-display spots, DPI, window sides, streaming capture, startup and the MSVC literal limit.
+- [Settings panel](modules/settings-panel.md) — GPUI child process, pipe protocol, request gating, shared text and breed colours, build and isolated checks.
+- [Desktop input](testing/desktop.md#desktop-input) — consent, password checks, key displays, registration, audio, scaling and session recovery.
+- [Native field probe](testing/desktop.md#native-field-probe) — foreground test window, synthetic packets and first feedback timing.
+- [Browser field probe](testing/desktop.md#browser-field-probe) — rapid focus changes, shared HWND, password verdicts and worker timing.
+- [Desk audio](testing/desktop.md#desk-audio) — PCM lifetime, preview, independent levels and mute rules.
+- [Full-screen rules and settings](testing/desktop.md#full-screen-rules-and-settings) — executable paths, startup defaults, file replacement and isolated Windows tests.
