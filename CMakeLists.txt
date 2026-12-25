@@ -77,20 +77,18 @@ if(WIN32)
   find_program(PAW_CARGO cargo DOC "Rust toolchain for the settings window")
   # cmake --build <dir> --target installer
   find_program(MAKENSIS makensis PATHS "$ENV{ProgramFiles\(x86\)}/NSIS" DOC "NSIS 3 compiler")
-  if(MAKENSIS)
+  if(MAKENSIS AND NOT PAW_CARGO)
+    message(STATUS "No installer target. The settings window ships with the app, so install Rust to build both.")
+  elseif(MAKENSIS)
     if(TARGET vision_pack)
       set(vision "/DVISION=$<SHELL_PATH:${PAW_VISION_PACK}>")
     else()
       message(STATUS "The installer will not include hand gestures. Set PAW_ORT_ROOT to add them.")
     endif()
-    if(PAW_CARGO)
-      set(panel "/DPANEL=$<SHELL_PATH:$<TARGET_FILE_DIR:PawCloser>/PawCloserPanel.exe>")
-    else()
-      message(STATUS "The installer will not include the settings window. Install Rust to add it.")
-    endif()
     add_custom_target(installer
       COMMAND "${MAKENSIS}" /V2 /WX /INPUTCHARSET UTF8 "/DVERSION=${PROJECT_VERSION}" "/DAPP=$<SHELL_PATH:$<TARGET_FILE:PawCloser>>"
-              "/DOUT=$<SHELL_PATH:${PROJECT_BINARY_DIR}/PawCloser-Setup-${PROJECT_VERSION}.exe>" ${vision} ${panel}
+              "/DOUT=$<SHELL_PATH:${PROJECT_BINARY_DIR}/PawCloser-Setup-${PROJECT_VERSION}.exe>" ${vision}
+              "/DPANEL=$<SHELL_PATH:$<TARGET_FILE_DIR:PawCloser>/PawCloserPanel.exe>"
               "${PROJECT_SOURCE_DIR}/packaging/installer.nsi"
       DEPENDS PawCloser VERBATIM)
     if(TARGET vision_pack)

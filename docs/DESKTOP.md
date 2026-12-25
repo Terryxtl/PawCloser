@@ -64,14 +64,14 @@ cd panel; cargo test
 
 ## 安装包
 
-需要 [NSIS 3](https://nsis.sourceforge.io/Download)。CMake 找不到时用 `-DMAKENSIS=<makensis.exe 的路径>` 指定。
+需要 Rust 和 [NSIS 3](https://nsis.sourceforge.io/Download)。主程序和设置窗口总是一起打包，没有 Rust 时不提供 `installer` 目标。CMake 找不到时用 `-DMAKENSIS=<makensis.exe 的路径>` 指定。
 
 ```powershell
 cmake --build build --target installer
 pwsh -File tests/installer.ps1 build/PawCloser-Setup-0.1.0.exe build/PawCloser.exe build/vision-pack
 ```
 
-要自带手势识别，先按[视觉包说明](VISION_CPU.md#pack)配置。未配置时安装包只含主程序，测试命令去掉最后一个路径。
+要自带手势识别，先按[视觉包说明](VISION_CPU.md#pack)配置。未配置时安装包含主程序和设置窗口，测试命令去掉最后一个路径。
 
 - 只为当前用户安装，不需要管理员权限，默认位置 `%LOCALAPPDATA%\Programs\PawCloser`。界面使用应用的九种语言。加 `/S` 静默安装。
 - 覆盖安装沿用原位置，并先关闭正在运行的已安装副本。其他位置的副本不受影响。

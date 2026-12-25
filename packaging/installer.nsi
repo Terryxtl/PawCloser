@@ -1,6 +1,9 @@
-; Built by the "installer" target, which passes VERSION, APP, OUT and, with
-; hand gestures, VISION, and with the settings window, PANEL.
+; Built by the "installer" target, which passes VERSION, APP, PANEL, OUT and, with
+; hand gestures, VISION.
 ; Per user: no administrator rights, nothing outside the user's own profile.
+!ifndef PANEL
+  !error "PANEL is missing. The app and its settings window ship together."
+!endif
 Unicode true
 SetCompressor /SOLID lzma
 ManifestDPIAware true
@@ -141,9 +144,7 @@ Section
   Call quit
   SetOutPath "$INSTDIR"
   File "/oname=PawCloser.exe" "${APP}"
-!ifdef PANEL
   File "/oname=PawCloserPanel.exe" "${PANEL}"
-!endif
 !ifdef VISION
   SetOutPath "$INSTDIR\vision"
   File "${VISION}\vision_worker.exe"

@@ -34,7 +34,7 @@ try {
     Assert-That ((Invoke-Setup $dir) -eq 0) 'silent install'
     Assert-That ((Get-Print "$dir\PawCloser.exe") -eq (Get-Print $App)) 'installed the tested program'
     $panel=Join-Path (Split-Path $App) 'PawCloserPanel.exe'
-    if(Test-Path "$dir\PawCloserPanel.exe") {Assert-That ((Get-Print "$dir\PawCloserPanel.exe") -eq (Get-Print $panel)) 'installed the settings window'}
+    Assert-That ((Test-Path $panel) -and (Get-Print "$dir\PawCloserPanel.exe") -eq (Get-Print $panel)) 'installed the settings window'
     if($Pack) {
         $files=Get-ChildItem $Pack -File
         Assert-That ($files.Count -eq 11 -and -not ($files | Where-Object {(Get-Print "$dir\vision\$($_.Name)") -ne (Get-Print $_.FullName)})) 'installed the gesture files'
