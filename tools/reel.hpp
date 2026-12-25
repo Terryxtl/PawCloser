@@ -41,11 +41,4 @@ struct Performance {
         return cat.advance(1./fps);
     }
 };
-using Reel=Performance<Motion>;
-inline void drawReel(Canvas& canvas,const Reel& reel,const Pose& pose,double scale) {
-    auto move=canvas.group(reel.window*scale,0,scale,scale);
-    canvas.clipBottom(340);
-    scene(canvas,pose);
-    canvas.endClip();
-}
-}
+} // namespace paw

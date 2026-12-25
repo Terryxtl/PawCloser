@@ -1,5 +1,5 @@
 #pragma once
-#include "desk.hpp"
+#include "motion.hpp"
 #include <cmath>
 #include <string>
 #include <vector>
@@ -21,8 +21,8 @@ struct KeyCue {
 };
 
 // One of nine keyboards. Every size fits the same case, so all key centres
-// stay inside the area the paws are checked against. Rows 0 to 4 match the
-// compact deck of the 2D desk and row 5 holds the function keys.
+// stay inside the area the paws are checked against. Row 0 holds the
+// digits, row 4 the space bar and row 5 the function keys.
 class Board {
 public:
     struct Cap {

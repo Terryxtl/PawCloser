@@ -114,7 +114,7 @@ static void ledge(const Stage& stage) {
     scope="peek";
     Scene s;
     Visit::rim(s);
-    check(s.close==1 && s.follow==1,"not at the edge");
+    check(s.close==1,"not at the edge");
     for(int i=0;i<2;i++) check(distance(s.root.world(LegIK(s.pose,i).sole),Bench::ledge(i))<.001f,"paw off the edge");
     // The coat inks skin that turns away from the viewer. The fold above a
     // hooked wrist faces the viewer and must not look like an outline.
@@ -238,7 +238,7 @@ static void geometry() {
     check(s.close==1,"no visit");
     auto place=low.at(s,cat);
     auto view=Stage::camera(0,s,place.shot);
-    // Project the ledge like the renderer does: through the bar of the mock picture.
+    // Project the ledge like the renderer does: through the bar that hides the cat.
     static const Stage stage;
     Surface out;
     stage.compose(view,s,out,nullptr,nullptr,nullptr,nullptr,place.shot);

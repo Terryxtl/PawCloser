@@ -66,7 +66,7 @@ static void namedKeys() {
         auto cue=compactKey(scan,extended);
         if(!cue.legend) continue;
         Key key=cue.key;
-        check(key.row>=0 && key.row<5 && key.col>=0 && key.col<deck[key.row].count,"bad deck mapping");
+        check(key.row>=0 && key.row<5 && key.col>=0 && Board::compact().has(key),"bad deck mapping");
         covered[key.row][key.col]=true;
         auto cat=idleDesk();
         cat.tap(cue);
@@ -89,7 +89,7 @@ static void namedKeys() {
         }
         check(pressed && taps==1,"missing named contact");
     }
-    for(int r=0;r<5;r++) for(int c=0;c<deck[r].count;c++)
+    for(int r=0;r<5;r++) for(int c=0;c<int(Board::compact().row(r).size());c++)
         check(covered[r][c],"unmapped cap");
     for(int i=0;i<12;i++) {
         auto cue=compactKey(i<10?59+i:87+i-10,false);

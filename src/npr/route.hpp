@@ -56,10 +56,7 @@ struct Scene {
     DeckPose deck;
     Point pointer{};
     float depart=0,close=0,grip=0,heart=0,margin=0;
-    // A visit to the taskbar. The cat stands behind it while perched, and one
-    // picture of the whole trip moves its camera from the desk to the ledge.
-    bool perched=false;
-    float follow=0,line=0; // share of the way, and the x it looks at meanwhile
+    bool perched=false; // behind the taskbar on a visit
 };
 
 // The route knots describe the spine. The paws use a separate four-beat clock.

@@ -55,7 +55,7 @@ int main(int argc,char** argv) {
                 for(auto hit:scene.deck.hit) if(v.u==float(Console::litBase+hit.pad)) v.p=v.p*1.35f+Vec{.12f,.12f,.12f};
             }
             frame.background(bg);
-            frame.draw(stage.batch,skin,view,0,scale*4*aa,scene.pose,shadows,0,scene.cat);
+            frame.picture(stage,skin,view,0,scale*4*aa,scene,shadows);
             if(!frame.write(aa)) return 1;
         }
         return 0;
@@ -83,7 +83,7 @@ int main(int argc,char** argv) {
             auto scene=desk.advance(0);
             auto view=Stage::camera(angle,scene);
             auto shadows=stage.compose(view,scene,skin);
-            frame.draw(stage.batch,skin,view,cell*(k%3),cell,scene.pose,shadows,tall*(k/3-1));
+            frame.picture(stage,skin,view,cell*(k%3),cell,scene,shadows,tall*(k/3-1));
         }
         return frame.write(aa)?0:1;
     }
@@ -114,7 +114,7 @@ int main(int argc,char** argv) {
             frame.background(bg);
             // The guest's shadow goes under both cats, as in the live renderer.
             if(scene.guest.cat>=0) frame.shade(0,scale*4*aa,floor);
-            frame.draw(stage.batch,skin,view,0,scale*4*aa,scene.pose,shadows,0,scene.cat);
+            frame.picture(stage,skin,view,0,scale*4*aa,scene,shadows);
             if(scene.guest.cat>=0)
                 frame.overlay(stage.cat,second,view,0,scale*4*aa,scene.guest.pose,scene.guest.cat);
             if(!frame.write(aa)) return 1;
@@ -170,37 +170,6 @@ int main(int argc,char** argv) {
         }
         return 0;
     }
-    // A visit to the taskbar in one picture, 60 fps:
-    // --visit <scale> <bg> <view> [cat] [step] [right] [stay seconds]
-    if(argc>4 && std::string(argv[1])=="--visit") {
-        int scale=std::atoi(argv[2]),bg=std::atoi(argv[3]),who=argc>5?std::atoi(argv[5]):0;
-        int step=argc>6?std::atoi(argv[6]):1;
-        float angle=float(std::atof(argv[4]))*pi/180,stay=argc>8?float(std::atof(argv[8])):1;
-        if(scale<10 || scale>300 || scale%10 || bg<0 || bg>2 || step<1 || !std::isfinite(angle) ||
-           who<0 || who>=breedCount) return 2;
-        constexpr int aa=2;
-        Frame frame(scale*4*aa,scale*34/10*aa);
-        Stage stage;
-        Surface skin;
-        Workbench desk;
-        desk.setLive(true);
-        desk.seatNow(who);
-        desk.taskbar(Visit::usual,argc>7 && std::atoi(argv[7]));
-        for(int i=0;i<30;i++) desk.advance(1./60);
-        desk.beckon({});
-        for(int i=0,rest=0,rim=0;rest<30 && i<3600;i++) {
-            auto scene=desk.advance(1./60);
-            if(desk.atRim() && ++rim==int(stay*60)) desk.retreat();
-            if(rim && !desk.away()) ++rest;
-            if(i%step) continue;
-            auto view=Stage::camera(angle,scene);
-            auto shadows=stage.compose(view,scene,skin);
-            frame.background(bg);
-            frame.draw(stage.batch,skin,view,0,scale*4*aa,scene.pose,shadows,0,scene.cat);
-            if(!frame.write(aa)) return 1;
-        }
-        return 0;
-    }
     bool home=argc>1 && std::string(argv[1])=="--return";
     bool gestures=argc>1 && std::string(argv[1])=="--gestures";
     bool extended=argc>1 && std::string(argv[1])=="--extended";
@@ -240,7 +209,7 @@ int main(int argc,char** argv) {
             auto view=Stage::camera(angle,scene);
             auto shadows=stage.compose(view,scene,skin);
             frame.background(bg);
-            frame.draw(stage.batch,skin,view,0,scale*4*aa,scene.pose,shadows);
+            frame.picture(stage,skin,view,0,scale*4*aa,scene,shadows);
             if(!frame.write(aa)) return 1;
         }
         return 0;
@@ -304,7 +273,7 @@ int main(int argc,char** argv) {
             frame.background(bg);
             int dx=int(std::round(reel.window.x*scale*aa/100));
             int dy=int(std::round(reel.window.y*scale*aa/100));
-            frame.draw(stage.batch,skin,view,dx,scale*4*aa,scene.pose,shadows,dy);
+            frame.picture(stage,skin,view,dx,scale*4*aa,scene,shadows,dy);
             if(!frame.write(aa)) return 1;
         }
         return 0;
@@ -325,7 +294,7 @@ int main(int argc,char** argv) {
             row.background(bg++%3);
             int x=20;
             for(int width:{160,400,560}) {
-                row.draw(stage.batch,surface,view,x*aa,width*aa,scene.pose,shadows);
+                row.picture(stage,surface,view,x*aa,width*aa,scene,shadows);
                 x+=width+20;
             }
             if(!row.write(aa)) return 1;

@@ -168,21 +168,16 @@ public:
         }
         submit(constants);
         const size_t whole=count,desk=stage.deskAt(),bar=stage.barAt(),heart=stage.heartAt();
-        switch(shot.layer) {
-        case Shot::Whole: part(0,whole); break;
-        case Shot::Desk:
+        if(shot.layer!=Shot::Cat && !Stage::peeks(scene,shot)) {
             part(shot.empty?desk:0,bar);
             if(!shot.empty) part(heart,whole);
-            break;
-        case Shot::Cat:
-            if(shot.empty) break;
+        } else if(!shot.empty) {
             ctx->PSSetShader(holdPS.Get(),nullptr,0);
             if(scene.perched) part(bar,heart);
             else part(desk,bar);
             ctx->PSSetShader(ps.Get(),nullptr,0);
             part(0,desk);
             part(heart,whole);
-            break;
         }
         if(pair) {
             ctx->UpdateSubresource(guestSkin.Get(),0,nullptr,guest.data(),0,0);
@@ -206,9 +201,11 @@ public:
     bool holdsGuest() const {return guestSkin!=nullptr;}
 private:
     Skeleton rig;
+    // Only the desk window is keyed. The other picture lies over the desktop.
+    bool backdrop() const {return green && !into;}
     Uniforms uniforms(const View& view,const Posture& pose,int cat,const Shadows& shadows,
                       const Shadows* second=nullptr) const {
-        Uniforms u{view,pose.blink,pose.attention,pose.gazeX,pose.gazeY,{},{},pose.jaw,green?1.f:0.f,pose.pupil,0,green?forGreenScreen(breeds[cat].fur):breeds[cat].fur,{}};
+        Uniforms u{view,pose.blink,pose.attention,pose.gazeX,pose.gazeY,{},{},pose.jaw,backdrop()?1.f:0.f,pose.pupil,0,green?forGreenScreen(breeds[cat].fur):breeds[cat].fur,{}};
         for(int i=0;i<2;i++) u.hooks[i]=shadows.hook[i];
         for(int i=0;i<5;i++) {
             u.spots[i]=shadows.spot[i];
@@ -217,7 +214,7 @@ private:
         return u;
     }
     void begin() {
-        const float clear[4]={0,green?1.f:0.f,0,green?1.f:0.f};
+        const float solid=backdrop()?1.f:0.f,clear[4]={0,solid,0,solid};
         ID3D11RenderTargetView* rtv=target.Get();
         if(into && !msaa) {
             // Without a resolve step the other picture needs its own view.

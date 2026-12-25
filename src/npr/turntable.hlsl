@@ -61,7 +61,6 @@ float4 psHold(Fragment f):SV_TARGET {
 }
 float4 psMain(Fragment f):SV_TARGET {
     float3 rgb=coat(f.rest,normalize(f.normal),f.uv.x,f.uv.y,(int)f.region,f.height,blink,attention,mouth.z,gazeX,gazeY,mouth.x,f.uv.z,fur);
-    if((int)f.region==Prop && f.uv.y<0) rgb*=1-hooked(f.xy);
     float cover=edgeCoverage(f.xy.x,f.xy.y);
     if(mouth.y>0) return float4(lerp(float3(0,1,0),awayFromGreen(saturate(rgb)),cover),1);
     return float4(saturate(rgb),1)*cover;

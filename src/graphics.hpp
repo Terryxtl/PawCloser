@@ -1,19 +1,23 @@
 #pragma once
 #include "adapters.hpp"
-#include "desk.hpp"
 #include "npr/renderer.hpp"
 #include "text.hpp"
-#include "d2d_canvas.hpp"
+#include <d2d1_1.h>
 #include <d3d11.h>
 #include <d3d12.h>
 #include <dcomp.h>
 #include <dwrite.h>
 #include <dxgi1_6.h>
+#include <wrl/client.h>
 #include <memory>
 #include <string>
 #include <cwchar>
 
 namespace paw {
+using Microsoft::WRL::ComPtr;
+inline void check(HRESULT hr) {
+    if(FAILED(hr)) throw hr;
+}
 // A D3D12 architecture query is optional. Rendering only requires D3D11.
 // Preserve DXGI preference order for drivers with no reliable UMA information.
 inline GPU classify(IDXGIAdapter1* adapter) {
@@ -35,7 +39,6 @@ class Graphics {
     ComPtr<ID2D1Device> d2d;
     ComPtr<ID2D1DeviceContext> dc;
     ComPtr<ID2D1Bitmap1> bitmap;
-    std::unique_ptr<D2DCanvas> canvas;
     std::unique_ptr<npr::Renderer> model;
     ComPtr<IDWriteTextFormat> label;
     ComPtr<ID2D1SolidColorBrush> ink;
@@ -80,7 +83,8 @@ class Graphics {
         check(next.target->SetRoot(next.frame.Get()));
         outing=std::move(next);
     }
-    void openCanvas() {
+    // Direct2D only writes the key names.
+    void openLabels() {
         ComPtr<IDXGIDevice> surfaceDevice;
         check(device.As(&surfaceDevice));
         check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()));
@@ -97,7 +101,7 @@ class Graphics {
         badges={};
         if(!bench.press[0].legend && !bench.press[1].legend) return;
         if(!label) {
-            openCanvas();
+            openLabels();
             ComPtr<IDWriteFactory> fonts;
             check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
                                       reinterpret_cast<IUnknown**>(fonts.GetAddressOf())));
@@ -129,8 +133,7 @@ public:
     Adapter selected{};
     bool green=false;
     std::wstring description;
-    void open(HWND window,IDXGIFactory2* dxgi,IDXGIAdapter1* adapter,UINT w,UINT h,bool preview,
-              const Board& keys=Board::compact()) {
+    void open(HWND window,IDXGIFactory2* dxgi,IDXGIAdapter1* adapter,UINT w,UINT h,const Board& keys) {
         check(D3D11CreateDevice(adapter,D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                 nullptr,0,D3D11_SDK_VERSION,&device,nullptr,nullptr));
         ComPtr<IDXGIDevice> surfaceDevice;
@@ -141,40 +144,25 @@ public:
         check(composition->CreateVisual(&visual));
         check(visual->SetContent(swap.Get()));
         check(target->SetRoot(visual.Get()));
-        if(preview) {
-            ComPtr<ID3D11Texture2D> backBuffer;
-            check(swap->GetBuffer(0,IID_PPV_ARGS(&backBuffer)));
-            model=std::make_unique<npr::Renderer>(device.Get(),backBuffer.Get(),4,keys);
-            description+=L" · 3D "+std::to_wstring(model->sampleCount())+L"×";
-        } else {
-            openCanvas();
-            canvas=std::make_unique<D2DCanvas>(dc.Get(),factory.Get());
-        }
+        ComPtr<ID3D11Texture2D> backBuffer;
+        check(swap->GetBuffer(0,IID_PPV_ARGS(&backBuffer)));
+        model=std::make_unique<npr::Renderer>(device.Get(),backBuffer.Get(),4,keys);
+        description+=L" · 3D "+std::to_wstring(model->sampleCount())+L"×";
         scale=w/400.;
         check(composition->Commit());
     }
-    void present(const Pose& pose,float angle,const npr::Posture& posture,
+    void present(float angle,const npr::Posture& posture,
                  const npr::Scene* desk=nullptr,int cat=0,const npr::Shot& shot={}) {
-        if(model) {
-            model->green=green;
-            if(desk) {
-                model->draw(angle,*desk,shot);
-                drawLabels(desk->bench);
-            } else model->draw(npr::View(angle),posture,cat);
-            check(swap->Present(1,0));
-            return;
-        }
-        dc->BeginDraw();
-        dc->Clear(green?D2D1::ColorF(0x00ff00):D2D1::ColorF(0u,0.f));
-        auto g=canvas->group({},0,scale,scale);
-        scene(*canvas,pose);
-        check(dc->EndDraw());
+        model->green=green;
+        if(desk) {
+            model->draw(angle,*desk,shot);
+            drawLabels(desk->bench);
+        } else model->draw(npr::View(angle),posture,cat);
         check(swap->Present(1,0));
     }
-    bool threeD() const {return model!=nullptr;}
     // Columns used by the desk and its key names.
     npr::Extent extent() const {
-        auto e=model?model->extent():npr::Extent::whole();
+        auto e=model->extent();
         if(badges.left<badges.right) e.add(badges.left,badges.right);
         return e;
     }
@@ -183,6 +171,7 @@ public:
     // screen with its picture. A commit may land one frame before or after it.
     void presentOuting(HWND window,float angle,const npr::Scene& scene,const npr::Shot& shot,int x,int y,int cut) {
         if(outing.window!=window) openOuting(window);
+        model->green=green;
         model->draw(angle,scene,shot,outing.buffer.Get());
         const DXGI_MATRIX_3X2_F at{1,0,0,1,float(x),float(y)};
         check(outing.swap->SetMatrixTransform(&at));
@@ -196,8 +185,7 @@ public:
     }
 };
 inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
-                                         std::optional<AdapterId> lost,const Pose& pose,
-                                         bool preview,float angle,const npr::Posture& posture={},
+                                         std::optional<AdapterId> lost,float angle,const npr::Posture& posture={},
                                          const npr::Scene* desk=nullptr,std::wstring* trace=nullptr,int cat=0,bool green=false,
                                          const npr::Shot& shot={}) {
     ComPtr<IDXGIFactory2> factory;
@@ -265,10 +253,10 @@ inline std::unique_ptr<Graphics> connect(HWND hwnd,Preference pref,bool saver,
             else if(fallback) graphics->description+=std::wstring(L" · ")+tr(Text::GpuFallback);
             else if(pref!=Preference::System && a.type!=GPU::Unknown && a.type!=target)
                 graphics->description+=std::wstring(L" · ")+tr(Text::GpuMissing);
-            graphics->open(hwnd,factory.Get(),device.gpu.Get(),r.right,r.bottom,preview,
+            graphics->open(hwnd,factory.Get(),device.gpu.Get(),r.right,r.bottom,
                            desk?*desk->bench.board:Board::compact());
             stage=L"present";
-            graphics->present(pose,angle,posture,desk,cat,shot);
+            graphics->present(angle,posture,desk,cat,shot);
             if(trace) *trace+=L"\tok\r\n";
             return graphics;
         } catch(HRESULT hr) {

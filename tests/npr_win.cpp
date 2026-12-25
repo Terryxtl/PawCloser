@@ -82,6 +82,16 @@ static void layers(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         std::fprintf(stderr,"above %u paws %u/%u shadow %u stray %u of %u\n",above,paws[0],paws[1],shadow,stray,area);
     expect(above>area/8 && paws[0]>area/500 && paws[1]>area/500,"no cat at the taskbar");
     expect(shadow>area/2000 && !stray,"picture covers the taskbar");
+    // A green screen is for the desk window only. The visit covers the desktop.
+    renderer.green=true;
+    renderer.draw(0,scene,shot,cat.Get());
+    auto keyed=read(cat.Get());
+    size_t veiled=0;
+    for(size_t i=3;i<peek.size();i+=4) veiled+=!peek[i] && keyed[i];
+    expect(!veiled,"green screen over the desktop");
+    renderer.draw(0,scene);
+    expect(read(desk.Get())[3]==255,"no green screen at the desk");
+    renderer.green=false;
     // Out of sight means an empty picture.
     shot.empty=true;
     renderer.draw(0,scene,shot,cat.Get());
@@ -162,7 +172,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         D3D11_MAPPED_SUBRESOURCE data{};
         check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&data));
         unsigned solid=0,partial=0,shadow=0,prop=0,gold[2]{},paws[2]{};
-        unsigned grip=0,ledge[2]{},fade=0,irisWidth[2]{};
+        unsigned grip=0,ledge[2]{},low=0,irisWidth[2]{};
         bool valid=true;
         for(UINT y=0;y<d.Height;y++){
             auto row=static_cast<unsigned char*>(data.pData)+data.RowPitch*y;
@@ -184,20 +194,19 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
                 if(p[3]<255){
                     if(p[0]+p[1]+p[2]>0) {
                         ++partial;
-                        if(x>d.Width*97/100 && y>d.Height*3/4) ++fade;
                     }
                     if(y>d.Height*4/5 && p[0]+p[1]+p[2]==0 && p[3]>4) ++shadow;
                     continue;
                 }
                 ++solid;
-                // Cream deck at rest, blue-grey taskbar after the approach.
+                if(y>d.Height*4/5) ++low;
+                // Cream deck at rest.
                 if(y>d.Height*4/5 && x>d.Width*3/8 && x<d.Width*5/8) {
                     if((step==14 || step==15 || step==20) && p[2]>170 && p[1]>140 && p[0]>110) ++prop;
-                    if(step==17 && p[0]>p[2]+10 && p[0]>p[1] && p[0]<135) ++prop;
                 }
                 top=std::min(top,y);
                 if(step>=14 && p[2]>190 && p[1]>160 && p[0]>135) {
-                    // Paw above the mouse shell and two separate socks over the edge of the bar.
+                    // Paw above the mouse shell and two separate socks over the edge.
                     if(x>d.Width*68/100 && x<d.Width*76/100 && y>d.Height*81/100 && y<d.Height*84/100) ++grip;
                     UINT dx=side?x-d.Width/2:d.Width/2-x;
                     if(dx>d.Width*15/100 && dx<d.Width/4 && y>d.Height*62/100 && y<d.Height*76/100)
@@ -212,14 +221,13 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         UINT area=d.Width*d.Height;
         if(step>=14) {
             valid&=solid>area/12;
-            if(step==14 || step==15 || step==17 || step==20) {
-                valid&=prop>area/500 && gold[0]>15 && gold[1]>15;
-            }
+            if(step==14 || step==15 || step==17 || step==20) valid&=gold[0]>15 && gold[1]>15;
+            if(step==14 || step==15 || step==20) valid&=prop>area/500;
             if(step==14) valid&=grip==0;
             if(step==15) valid&=grip>area/2200;
             if(step==16) valid&=irisWidth[0]<3 && irisWidth[1]>=3 && gold[1]>8;
-            // The bar runs into the soft edges of the picture.
-            if(step==17) valid&=ledge[0]>area/800 && ledge[1]>area/800 && fade>0;
+            // Nothing but the paws shows below the edge.
+            if(step==17) valid&=ledge[0]>area/800 && ledge[1]>area/800 && !low;
             // From behind on the way home, then both eyes to one side in the turn.
             if(step==18) valid&=irisWidth[0]<3 && irisWidth[1]<3;
             if(step==19) valid&=irisWidth[0]<3 && irisWidth[1]>=3 && gold[1]>8;
@@ -249,8 +257,8 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         if(!valid) {
             std::fprintf(stderr,"step %d: solid %u partial %u shadow %u gold %u/%u paws %u/%u\n",
                          step,solid,partial,shadow,gold[0],gold[1],paws[0],paws[1]);
-            if(step>=14) std::fprintf(stderr,"%s: prop %u grip %u ledge %u/%u fade %u iris width %u/%u\n",
-                views[step-14].name,prop,grip,ledge[0],ledge[1],fade,irisWidth[0],irisWidth[1]);
+            if(step>=14) std::fprintf(stderr,"%s: prop %u grip %u ledge %u/%u low %u iris width %u/%u\n",
+                views[step-14].name,prop,grip,ledge[0],ledge[1],low,irisWidth[0],irisWidth[1]);
             throw std::runtime_error("NPR pixel check failed");
         }
     }

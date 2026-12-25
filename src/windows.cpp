@@ -3,7 +3,6 @@
 #define UNICODE
 #define _UNICODE
 #define _WIN32_WINNT 0x0A00
-#include "motion.hpp"
 #include "metrics.hpp"
 #include "graphics.hpp"
 #include "benchmark_win.hpp"
@@ -27,8 +26,7 @@
 namespace {
 using namespace paw;
 constexpr UINT trayMessage=WM_APP+1,panelMessage=WM_APP+2;
-// The flat cat and the turntable are shelved. Set this to offer them in the
-// menu again. The flat cat still stands in when 3D cannot start.
+// The turntable is shelved. Set this to offer it in the menu again.
 constexpr bool archivedViews=false;
 constexpr unsigned gestureCount=unsigned(Gesture::Count);
 static_assert(int(Text::GesturePounce)-int(Text::GestureBeckon)+2==int(gestureCount));
@@ -43,7 +41,6 @@ template<class... Values> std::wstring format(Text id,Values... values) {
 int say(HWND owner,Text id,UINT style) {return MessageBoxW(owner,tr(id),L"PawCloser",style);}
 class App {
     HWND hwnd=nullptr;
-    Motion motion;
     Metrics metrics;
     Benchmark benchmark;
     std::unique_ptr<Graphics> graphics;
@@ -52,7 +49,7 @@ class App {
     bool settingsReadOnly=false;
     bool pass=false,dragging=false,pressed=false;
     bool rebuild=true,suspended=false,locked=false,watching=false;
-    bool preview=false,spin=true,dirty=true;
+    bool spin=false,dirty=true;
     float angle=0;
     npr::Animator animator;
     npr::Workbench workbench;
@@ -260,14 +257,13 @@ class App {
     void resumeSync() {
         if(settings.follow && working && !benchmark.active() && !input.enabled() && !locked && !suspended && !workbench.musical()) sync(true);
     }
-    // Switch between the flat cat, the turntable and the desk.
-    void show(bool on,bool desk) {
+    // Switch between the desk and the turntable.
+    void show(bool desk) {
         stopCamera();
         setMusic(false);
         if(input.enabled()) sync(false);
         else if(working) DeskAudio::stop();
-        preview=on;
-        working=on && desk;
+        working=desk;
         spin=false; angle=working?0.f:npr::pi/3; rebuild=true;
         paused=false; animator=npr::Animator{};
         workbench=npr::Workbench{unsigned(GetTickCount64())};
@@ -280,7 +276,7 @@ class App {
             if(watching) workbench.configure(settings.autonomy);
             else say(hwnd,Text::LockWatchFailed,MB_ICONWARNING);
         }
-        motion.resume();updateTip();
+        updateTip();
         resumeSync();
     }
     void saveSettings() {
@@ -368,10 +364,10 @@ class App {
         settle();
         saveSettings();
     }
-    // A stream or a benchmark sees a single window, so the whole trip has to
-    // fit in one picture there.
+    // A benchmark measures a single window, so the whole trip has to fit in one
+    // picture there.
     bool layered() const {
-        return working && !visitFailed && !benchmark.active() && settings.stream==Stream::Off;
+        return working && !visitFailed && !benchmark.active();
     }
     // Measure the way to the taskbar. A cat that holds on keeps its place.
     void survey() {
@@ -394,7 +390,7 @@ class App {
     // Returns what is left for the desk window to draw.
     npr::Shot paintVisit(const npr::Scene& scene) {
         npr::Shot still;
-        if(!layered() || !graphics || !graphics->threeD()) {
+        if(!layered() || !graphics) {
             endVisit();
             return still;
         }
@@ -431,11 +427,11 @@ class App {
         if(!layered() || !(workbench.away() || handed)) return angle;
         return float(std::remainder(angle,2*npr::pi))*(1-scene.depart);
     }
-    void present(const Pose& pose,const npr::Posture& posture,const npr::Scene* scene) {
+    void present(const npr::Posture& posture,const npr::Scene* scene) {
         auto shot=scene?paintVisit(*scene):npr::Shot{};
         // An empty desk stays the same until something on it moves.
         bool idle=vacant && shot.empty && scene && scene->depart==1 && !workbench.musical() && !dirty;
-        if(!idle) graphics->present(pose,scene?front(*scene):angle,posture,scene,settings.cats.current,shot);
+        if(!idle) graphics->present(scene?front(*scene):angle,posture,scene,settings.cats.current,shot);
         vacant=shot.empty && scene && scene->depart==1;
     }
     // Leave the empty sides of the picture to the windows below. A stream
@@ -444,7 +440,7 @@ class App {
         RECT r{};
         if(!graphics || !GetClientRect(hwnd,&r)) return;
         auto columns=npr::Extent::whole();
-        if(working && graphics->threeD() && !benchmark.active() && settings.stream==Stream::Off)
+        if(working && !benchmark.active() && settings.stream==Stream::Off)
             columns=footprint.follow(graphics->extent());
         else footprint={};
         const float zoom=r.right/npr::Extent::full;
@@ -649,10 +645,9 @@ class App {
         // the menu has to.
         const bool installed=PanelProcess::installed(),brief=installed && !panelFailed;
         if(installed) {item(OpenPanel,tr(Text::SettingsItem)); sep();}
-        if(archivedViews) item(Preview,tr(Text::Turntable),preview && !working);
-        // Otherwise only needed to retry after 3D failed.
-        if(archivedViews || !working) item(Workbench3D,tr(Text::Workbench),working);
-        if(preview && !working) {
+        if(archivedViews) item(Preview,tr(Text::Turntable),!working);
+        if(archivedViews) item(Workbench3D,tr(Text::Workbench),working);
+        if(!working) {
             auto chosen=[&](npr::Action a){return !animator.cycling() && animator.target()==a;};
             item(Cycle,tr(Text::DemoCycle),animator.cycling());
             item(Sit,tr(Text::Sit),chosen(npr::Action::Sit));
@@ -661,31 +656,24 @@ class App {
             item(Stand,tr(Text::Stand),chosen(npr::Action::Stand));
         } else {
             item(Call,tr(Text::Call)); item(Return,tr(Text::Return));
-            if(working) {
-                if(!brief) catsMenu(root,settings.cats,workbench.resident(),workbench.changing(),hidden || suspended);
-                item(MusicDesk,tr(music.unavailable()?Text::MusicMissing:Text::MusicDesk),workbench.musical());
-                if(!brief) autonomyMenu(root,settings.autonomy);
-                cameraMenu(root,!brief);
-            }
-            // Only the desk has a keyboard. Choosing this also opens it.
+            if(!brief) catsMenu(root,settings.cats,workbench.resident(),workbench.changing(),hidden || suspended);
+            item(MusicDesk,tr(music.unavailable()?Text::MusicMissing:Text::MusicDesk),workbench.musical());
+            if(!brief) autonomyMenu(root,settings.autonomy);
+            cameraMenu(root,!brief);
             if(input.enabled() || !workbench.musical())
                 item(SyncInput,tr(input.enabled()?Text::SyncStop:Text::SyncStart),input.enabled());
-            if(working) {
-                // Turning names off stays one click away.
-                if(input.enabled() && !hidden && !workbench.musical() && (!brief || input.showingKeys()))
-                    item(ShowKeys,tr(Text::ShowKeys),input.showingKeys());
-                if(!brief) settings.audio.menu(root,hidden || suspended);
-            }
+            // Turning names off stays one click away.
+            if(input.enabled() && !hidden && !workbench.musical() && (!brief || input.showingKeys()))
+                item(ShowKeys,tr(Text::ShowKeys),input.showingKeys());
+            if(!brief) settings.audio.menu(root,hidden || suspended);
             if(!brief && !input.enabled() && !workbench.musical()) item(Tap,tr(Text::DemoTyping),settings.typing);
         }
         if(!brief) {
-            if(preview) {
-                if(!working) item(PauseMotion,tr(paused?Text::DemoResume:Text::DemoPause));
-                sep();
-                item(Spin,tr(Text::Spin),spin);
-                item(Front,tr(Text::ViewFront));item(Quarter,tr(Text::ViewQuarter));
-                item(Profile,tr(Text::ViewSide));item(Back,tr(Text::ViewBack));
-            }
+            if(!working) item(PauseMotion,tr(paused?Text::DemoResume:Text::DemoPause));
+            sep();
+            item(Spin,tr(Text::Spin),spin);
+            item(Front,tr(Text::ViewFront));item(Quarter,tr(Text::ViewQuarter));
+            item(Profile,tr(Text::ViewSide));item(Back,tr(Text::ViewBack));
             settings.fullscreen.menu(root);
             streamMenu(root,settings.stream);
             if(working) keyboardMenu(root,settings.keyboard);
@@ -740,7 +728,7 @@ class App {
             // or the file picker.
             if(input.showingKeys() && graphics && !rebuild) {
                 auto scene=workbench.advance(0);
-                try {present({},{},&scene);}
+                try {present({},&scene);}
                 catch(HRESULT) {rebuild=true;}
             }
         }
@@ -803,7 +791,7 @@ class App {
             settings.follow=!input.enabled();
             if(!settings.follow) sync(false);
             else if(working) sync(true);
-            else show(true,true);
+            else show(true);
             settings.follow=input.enabled();
             break;
         case ShowKeys:
@@ -817,7 +805,7 @@ class App {
             updateTip();
             break;
         case Preview: case Workbench3D:
-            show(!preview || working!=(cmd==Workbench3D),cmd==Workbench3D);
+            if(working!=(cmd==Workbench3D)) show(cmd==Workbench3D);
             break;
         case Cycle: animator.cycle(); paused=false; break;
         case Sit: case Lie: case Crawl: case Stand:
@@ -829,11 +817,10 @@ class App {
         case Front: case Quarter: case Profile: case Back:
             angle=cmd==Front?0.f:cmd==Quarter?npr::pi/4:cmd==Profile?npr::pi/2:npr::pi;
             spin=false; break;
-        case Call: if(working) workbench.beckon(pointer()); else motion.beckon(pointer()); break;
-        case Return: if(working) workbench.retreat(); else motion.retreat(); break;
+        case Call: workbench.beckon(pointer()); break;
+        case Return: workbench.retreat(); break;
         case Tap:
             settings.typing=!settings.typing;
-            motion.setTyping(settings.typing);
             workbench.show(settings.typing?npr::Demo::Keys:npr::Demo::Rest);
             break;
         case Pass: setPass(!pass); break;
@@ -912,7 +899,7 @@ class App {
             if(pressed){
                 POINT p{};GetCursorPos(&p);
                 int dx=p.x-down.x,dy=p.y-down.y;
-                if(std::abs(dx)+std::abs(dy)>5 && !dragging){dragging=true;motion.retreat();workbench.retreat();}
+                if(std::abs(dx)+std::abs(dy)>5 && !dragging){dragging=true;workbench.retreat();}
                 if(dragging) drag(p);
             }
             return 0;
@@ -928,9 +915,7 @@ class App {
                 if(working) {
                     if(workbench.approaching()) workbench.retreat();
                     else workbench.beckon(pointer());
-                } else if(preview){paused=!paused;dirty=true;}
-                else if(motion.approaching()) motion.retreat();
-                else motion.beckon(pointer());
+                } else {paused=!paused;dirty=true;}
             }
             if(pressed && dragging) {pressed=false;keepSpot();}
             pressed=false;ReleaseCapture();return 0;
@@ -972,10 +957,10 @@ class App {
                 ++revocations;stopCamera();setMusic(false);
                 if(input.enabled()) sync(false);
                 else if(working) DeskAudio::stop();
-                metrics.pause();suspended=true;motion.resume();workbench.recover();
+                metrics.pause();suspended=true;workbench.recover();
             }
             if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
-                suspended=false;motion.resume();rebuild=true;
+                suspended=false;rebuild=true;
                 visibility();
                 resumeSync();
             }
@@ -1013,7 +998,7 @@ public:
         catch(HRESULT) { ok=false; }
         LocalFree(argv);
         if(!ok) return 1;
-        if(benchmark.active()) {preview=working=true; spin=false;}
+        if(benchmark.active()) working=true;
         WNDCLASSW wc{};wc.lpfnWndProc=dispatch;wc.hInstance=instance;
         wc.hCursor=LoadCursorW(nullptr,IDC_HAND);wc.lpszClassName=L"PawCloser";
         if(!RegisterClassW(&wc)) return 1;
@@ -1031,13 +1016,12 @@ public:
                 say(hwnd,Text::LoadFailed,MB_ICONWARNING);
             }
             if(settings.stream!=Stream::Off) setCapturable(hwnd,true);
-            motion.setTyping(settings.typing);
             updateTip();
         }
         if(benchmark.active()) home(settings.percent);
         else settle();
         if(settings.fullscreen.mode!=FullscreenRules::Off) fullscreenTimer();
-        if(!benchmark.active()) show(true,true);
+        if(!benchmark.active()) show(true);
         if(!hidden) ShowWindow(hwnd,SW_SHOWNOACTIVATE);
         using Clock=std::chrono::steady_clock;
         FrameWait frameWait;
@@ -1057,7 +1041,7 @@ public:
                     }
                     TranslateMessage(&msg);DispatchMessageW(&msg);
                 }
-                if(suspended || locked || hidden || (preview && !working && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
+                if(suspended || locked || hidden || (!working && (paused || (!spin && !animator.active())) && !dirty && !rebuild)){
                     metrics.pause();
                     visit.hide();
                     MsgWaitForMultipleObjectsEx(0,nullptr,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
@@ -1069,35 +1053,29 @@ public:
                     continue;
                 }
                 double dt=std::chrono::duration<double>(now-last).count();
-                Pose pose{};
                 npr::Posture posture{};
                 npr::Scene scene;
-                if(preview) {
-                    if(benchmark.active()) scene=benchmark.advance(dt);
-                    else if(working) {
-                        if(GetTickCount64()>=nextLayoutCheck) furnish();
-                        if(!pressed && !inMenu && !workbench.musical()) input.poll(hwnd,workbench);
-                        if(workbench.musical()) workbench.hear(music.poll());
-                        if(camera.active()) pollCamera();
-                        if(workbench.approaching() || workbench.away()) survey();
-                        if(workbench.followsPointer()) workbench.aim(pointer());
-                        workbench.dragging(pressed);
-                        scene=workbench.advance(dt);
-                        followShift(dt);
-                        auto sound=workbench.takeSound();
-                        if(input.enabled()) settings.audio.play(sound,false,hidden || suspended);
-                    } else posture=animator.advance(paused?0.:dt);
-                    if(spin && !paused) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
-                } else {
-                    motion.aim(pointer());
-                    pose=motion.advance(dt);
-                }
+                if(benchmark.active()) scene=benchmark.advance(dt);
+                else if(working) {
+                    if(GetTickCount64()>=nextLayoutCheck) furnish();
+                    if(!pressed && !inMenu && !workbench.musical()) input.poll(hwnd,workbench);
+                    if(workbench.musical()) workbench.hear(music.poll());
+                    if(camera.active()) pollCamera();
+                    if(workbench.approaching() || workbench.away()) survey();
+                    if(workbench.followsPointer()) workbench.aim(pointer());
+                    workbench.dragging(pressed);
+                    scene=workbench.advance(dt);
+                    followShift(dt);
+                    auto sound=workbench.takeSound();
+                    if(input.enabled()) settings.audio.play(sound,false,hidden || suspended);
+                } else posture=animator.advance(paused?0.:dt);
+                if(spin && !paused) angle=std::fmod(angle+float(std::min(.1,dt))*npr::pi/4,2*npr::pi);
                 last=now;
                 const bool green=settings.stream==Stream::Green;
                 if(graphics) graphics->green=green;
                 std::optional<AdapterId> lost;
                 if(!rebuild) {
-                    try { present(pose,posture,working?&scene:nullptr); }
+                    try { present(posture,working?&scene:nullptr); }
                     catch(HRESULT) {
                         if(benchmark.active()) throw;
                         lost=graphics->selected.id; rebuild=true;
@@ -1105,27 +1083,14 @@ public:
                 }
                 if(rebuild){
                     graphics.reset();
-                    try {
-                        // The empty desk first. The cat's picture follows in a frame.
-                        npr::Shot shot;
-                        if(handed==handover && layered()) {shot.layer=npr::Shot::Desk;shot.empty=true;}
-                        vacant=false;
-                        graphics=connect(hwnd,settings.pref,settings.saver,lost,pose,preview,working?front(scene):angle,posture,
-                                         working?&scene:nullptr,benchmark.active()?&benchmark.attempts:nullptr,settings.cats.current,green,shot);
-                        if(benchmark.active()) benchmark.connected(graphics->description,graphics->selected);
-                    }
-                    catch(HRESULT) {
-                        if(!preview || benchmark.active()) throw;
-                        setMusic(false);
-                        if(input.enabled()) sync(false);
-                        stopCamera();
-                        preview=working=false;
-                        endVisit();
-                        graphics=connect(hwnd,settings.pref,settings.saver,std::nullopt,motion.advance(0),false,0,{},nullptr,nullptr,0,green);
-                        say(nullptr,Text::ModelFailed,MB_OK);
-                    }
+                    // The empty desk first. The cat's picture follows in a frame.
+                    npr::Shot shot;
+                    if(handed==handover && layered()) {shot.layer=npr::Shot::Desk;shot.empty=true;}
+                    vacant=false;
+                    graphics=connect(hwnd,settings.pref,settings.saver,lost,working?front(scene):angle,posture,
+                                     working?&scene:nullptr,benchmark.active()?&benchmark.attempts:nullptr,settings.cats.current,green,shot);
+                    if(benchmark.active()) benchmark.connected(graphics->description,graphics->selected);
                     rebuild=false;
-                    if(!graphics->threeD()) endVisit();
                     if(lost) {
                         // Keep interactive recovery consistent with the probe.
                         last=now=Clock::now();
@@ -1147,7 +1112,7 @@ public:
                         auto id=graphics->selected.id;
                         auto begin=Clock::now();
                         graphics.reset();
-                        graphics=connect(hwnd,settings.pref,settings.saver,id,pose,true,angle,posture,&scene,&benchmark.attempts);
+                        graphics=connect(hwnd,settings.pref,settings.saver,id,angle,posture,&scene,&benchmark.attempts);
                         auto ready=Clock::now();
                         benchmark.reconnected(graphics->description,graphics->selected,
                             std::chrono::duration<double,std::milli>(ready.time_since_epoch()).count(),

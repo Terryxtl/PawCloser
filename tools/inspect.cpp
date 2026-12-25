@@ -34,7 +34,7 @@ template<class F> static void parallel(size_t n,F f) {
     for(auto& t:pool) t.join();
 }
 static View viewOf(const std::string& v,const Scene& s) {
-    if(v=="top") return View(0,1.45f);
+    if(v=="top" && !s.perched) return View(0,1.45f);
     return Stage::camera(float(std::atof(v.c_str()))*pi/180,s);
 }
 // A cell of a sheet: one view of one frame, supersampled twice per axis.
@@ -53,9 +53,9 @@ static Cell render(const Stage& stage,const Scene& s,const std::string& v,int wi
     Shadows floor(view,{});
     Skin loose=skins[index];
     auto shadows=stage.compose(view,s,skin,&second,&floor,loose.own(),loose.other());
-    if(v!="top") frame.shade(0,width*aa,shadows);
     if(s.guest.cat>=0) frame.overlay(stage.cat,second,view,0,width*aa,s.guest.pose,s.guest.cat);
-    frame.overlay(stage.batch,skin,view,0,width*aa,s.pose,s.cat);
+    if(v=="top") for(auto& spot:shadows.spot) spot.opacity=0;
+    frame.picture(stage,skin,view,0,width*aa,s,shadows);
     if(debug&1) {
         // Recover the framing from two vertices of the posed cat.
         Surface local;

@@ -28,13 +28,13 @@
 
 **三维互动工作台**　启动后就是这里。凑凑平时安静坐在桌前，只跟着你敲键盘、动鼠标。想看它自己敲，可打开「模拟敲键」。单击召唤，它会绕过键盘跳下工位，从任务栏后面依次伸出两只爪子扒住上沿，再探出头来，随指针转头。再次单击，它会缩回任务栏后面，跳回工位坐下继续工作。[12 秒演示](docs/art/taskbar.mp4) · 可切到侧面观察落脚。[操作、回放与测试](docs/NPR.md#workbench) · [三档尺寸对照](docs/art/bench-scales.webp) · [显卡与帧间隔测试](docs/NPR.md#baseline)
 
-**三维动作预览（已归档）**　3D 转台和 2D 猫暂时从菜单收起，代码、测试和离线工具保留，[可重新启用](docs/NPR.md#archived)。转台默认循环演示坐下、伸爪趴下、低身爬行、站起和重新落座。左键暂停或继续，右键可随时改选动作和视角。改选动作时，凑凑会先竖耳、抬眼，身体完成当前姿势切换或走完这一步并停稳，再执行最后一次选择。爬行时镜头跟随身体，窗口位置保持不变。
+**三维动作预览（已归档）**　3D 转台暂时从菜单收起，代码、测试和离线工具保留，[可重新启用](docs/NPR.md#archived)。转台默认循环演示坐下、伸爪趴下、低身爬行、站起和重新落座。左键暂停或继续，右键可随时改选动作和视角。改选动作时，凑凑会先竖耳、抬眼，身体完成当前姿势切换或走完这一步并停稳，再执行最后一次选择。爬行时镜头跟随身体，窗口位置保持不变。
 
 [三维转台与测试说明](docs/NPR.md) · [初版三档尺寸与壁纸](docs/art/npr-scales.webp)
 
 三维转台使用 [69 个控制点和四肢逆向运动学](docs/NPR.md#skinning)。从侧面可以看到后膝向前弯、跗关节向后折。抬爪时脚趾收拢，落地时爪垫摊开。
 
-[25 秒 Windows 动作合集](https://github.com/Terryxtl/PawCloser/actions/runs/50054673949/artifacts/17117142868) · [重新录制](docs/PROTOTYPE.md#record) · [角色评审稿](docs/STUDY.md) · [三档桌面尺寸](docs/art/scales.svg) · [构建、操作与测试记录](docs/PROTOTYPE.md)
+[三档桌面尺寸](docs/art/bench-scales.webp) · [构建](docs/NPR.md#build) · [操作与测试记录](docs/NPR.md)
 
 在 [GitHub Actions](https://github.com/Terryxtl/PawCloser/actions/workflows/build.yml) 打开对应分支的成功运行，下载 `PawCloser-Windows-x64` 并解压运行 `PawCloser.exe`。右键猫或托盘图标打开菜单，摄像头关闭时左键托盘图标可恢复位置。原型未经签名，不会安装服务。开机启动默认关闭。也可[在本地生成安装包](docs/DESKTOP.md#installer)。
 

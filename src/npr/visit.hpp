@@ -42,7 +42,7 @@ class Visit : Route {
     // behind the bar and only rises and sinks. A grip of one holds the edge.
     static void hold(Scene& scene,float sink,const float (&grip)[2],const Vec (&off)[2]) {
         auto& p=scene.pose;
-        scene.depart=scene.follow=1;
+        scene.depart=1;
         scene.perched=true;
         scene.root={stand-Vec{0,sink,0},0};
         // Crane the neck. The shoulders stay below the edge.
@@ -66,8 +66,8 @@ public:
     static constexpr int climbTicks=300,dropTicks=130;
     static int leapTicks(float drop) {return crouch+push+air(drop)+gone;}
     static int boundTicks(float drop) {return settle+rise(drop)+fall()+land;}
-    // Where a single picture looks. It follows the walk along the desk with a
-    // little slack and keeps up with a jump.
+    // Where a single picture looks: along the desk with a little slack, then
+    // right at a jump.
     static float view(float x) {
         float desk=std::clamp(x,-167.f,167.f);
         return .96f*desk+x-desk;
@@ -95,9 +95,6 @@ public:
         p.nod+=.30f*low+.06f*out-.04f*free;
         p.hipShift+=4.5f*std::sin(2*pi*(t-26)/20)*window(t,24,36,58,74);
         for(auto& ear:p.ears) ear+=.35f*low-1.1f*out;
-        // The camera falls with the cat, then settles on the bar.
-        scene.follow=ease((t-crouch-push-.35f*air(drop))/(.65f*air(drop)+gone));
-        scene.line=view(scene.root.origin.x)*(1-ease((t-crouch-push-air(drop))/gone));
         for(int i=0;i<4;i++) {
             auto print=footprint(i,count,false);
             float side=i%2?1.f:-1.f,start=i<2?crouch-10+5.f*i:crouch+push-3.f+3*(i%2);
@@ -175,7 +172,6 @@ public:
         scene.depart=1;
         const int top=rise(drop),touch=top+fall();
         // Wait out of sight for a moment, so the picture can move there first.
-        const float aim=ease(t/settle);
         t=std::max(0.f,t-settle);
         scene.root=flight(t,top,touch);
         // Stretched out on the way up, gathered over the edge, then the
@@ -188,9 +184,6 @@ public:
         p.squash+=.05f*hind-.04f*up;
         p.nod+=-.26f*up+.17f*fore;
         for(auto& ear:p.ears) ear-=.9f*up+.3f*fore;
-        // A single picture slides over and looks up before the cat appears.
-        scene.follow=(1-.25f*aim)*(1-ease(t/(.56f*top)));
-        scene.line=view(scene.root.origin.x)*aim;
         for(int i=0;i<4;i++) {
             auto print=footprint(i,0,true);
             float side=i%2?1.f:-1.f,contact=i<2?float(3*i):8.f+5*(i%2);

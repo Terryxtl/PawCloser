@@ -21,7 +21,9 @@ The wrist of a hooked paw folds within one mesh ring. `deform` lights that ring 
 ## Pictures
 
 - `Shot::Desk` and `Shot::Cat` are the two layers on the desktop. The desk window never moves. The cat window draws the cat, with the props as a hold-out in the depth buffer, and lets clicks through except on the peeking head.
-- `Shot::Whole` is one picture with a drawn bar. Benchmark, streaming and offline exports use it, because capture tools take one window. `Scene::follow` and `line` move its camera.
+- `Shot::Whole` is one picture for the benchmark and offline exports only. `Stage::peeks` switches its camera from the desk to the bar while the cat is out of sight. The bar is never painted: `Stage::bar` writes depth only and hides the body below the edge.
+- The owner rejected any platform in front of the cat (2026-12-25), so do not draw a stand-in for the taskbar in the product. Streaming uses the same two layers as normal use. An OBS window capture therefore shows only the desk during a visit, which the owner accepted.
+- A green screen fills the desk window only. `Renderer::backdrop` leaves the visit picture transparent, or it would cover the desktop with green (`npr` · "green screen over the desktop").
 - `Sill::room` keeps the cat inside a 400 × 340 picture by sliding the picture around it. After any change to the route, the gait or the tail, measure the free play on both sides for trips to the left and the right. The seated tail always lies on the left, so the two directions need different numbers. `visit` fails with "cropped by its picture".
 - A mirrored trip to the right reuses the left route, so check paw prints against the mouse and its mirror image.
 
@@ -35,4 +37,4 @@ The offset of the moving picture travels with `IDXGISwapChain2::SetMatrixTransfo
 
 ## Checks
 
-`ctest --test-dir build -j 12 -R "visit|workbench|npr|desktop_win|baseline"`. Look at a trip with `turntable --desktop 100 560 210` (1000 × 640, both layers over a mock desktop) or `--visit 100 0 0` (one picture). To judge the live windows, record the screen at 60 fps and search for single frames that step backwards. Repeated frames also come from sampling a 165 Hz display at 60 fps.
+`ctest --test-dir build -j 12 -R "visit|workbench|npr|desktop_win|baseline"`. Look at a trip with `turntable --desktop 100 560 210` (1000 × 640, both layers over a mock desktop) or `--bench 100 0 0` (one picture). To judge the live windows, record the screen at 60 fps and search for single frames that step backwards. Repeated frames also come from sampling a 165 Hz display at 60 fps.

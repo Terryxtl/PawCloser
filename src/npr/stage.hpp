@@ -4,9 +4,10 @@
 #include "flesh.hpp"
 
 namespace paw::npr {
-// One picture shows the whole trip. A desktop splits it in two layers: the
-// desk stays where it is and the cat travels in a picture of its own, with the
-// props and the taskbar cut out of it. All offsets are logical pixels.
+// On the desktop a visit takes two layers: the desk stays where it is and the
+// cat travels in a picture of its own, with the props and the taskbar cut out
+// of it. Benchmarks and offline tools keep to one picture around the cat. All
+// offsets are logical pixels.
 struct Shot {
     enum Layer {Whole,Desk,Cat} layer=Whole;
     float x=0,y=0;  // moves the picture without changing what is in it
@@ -52,7 +53,7 @@ class Stage {
     Surface props;
     size_t rimStart=0,heartStart=0;
     size_t rimIndex=0,heartIndex=0;
-    // The far edge of the bar hides the cat. The front of it sits under the toes.
+    // The far edge of the taskbar hides the cat.
     static constexpr Vec brim{Bench::rim.x,Bench::rim.y,Bench::rim.z-24};
     size_t consoleStart=0,platterStart[2]{},dialStart=0,sliderStart=0;
     std::vector<Group> groups;
@@ -134,22 +135,11 @@ class Stage {
         block(Console::slider(.5f),3.6f,4.6f,5,1,.7f,cream);
         block(Console::slider(.5f)+Vec{0,.12f,0},.6f,3.6f,.2f,.2f,.05f,orange);
     }
-    // The taskbar of a picture without a desktop: a dark strip and a few icons.
+    // Where the taskbar is. Never painted, it only hides what lies behind it.
     void bar() {
-        const float top=Bench::rim.y,back=brim.z,front=Bench::rim.z+2;
-        constexpr Vec slate{.17f,.19f,.24f};
-        auto panel=[&](float x,float y,float w,float h,float z,Vec pigment) {
-            face({x-w,y-h,z},{x+w,y-h,z},{x+w,y+h,z},{x-w,y+h,z},pigment);
-        };
-        face({-560,top,front},{560,top,front},{560,top,back},{-560,top,back},slate*1.5f);
-        panel(0,top-300,560,300,front,slate);
-        panel(0,top-.6f,560,.6f,front+.2f,slate*1.9f);
-        constexpr Vec icon[]={{.36f,.66f,.92f},{.95f,.76f,.36f},{.54f,.78f,.58f},{.86f,.52f,.46f}};
-        for(int i=0;i<4;i++) {
-            float x=-27+18.f*i,y=top-34;
-            panel(x,y,5.4f,4,front+.3f,icon[i]);
-            panel(x,y,4,5.4f,front+.3f,icon[i]);
-        }
+        const float top=Bench::rim.y,low=top-600,back=brim.z,front=Bench::rim.z+2;
+        face({-560,top,front},{560,top,front},{560,top,back},{-560,top,back},{});
+        face({-560,low,front},{560,low,front},{560,top,front},{-560,top,front},{});
         for(size_t i=rimStart;i<props.size();i++) batch.vertices[cat.vertices.size()+i].v=Hold;
     }
 public:
@@ -218,15 +208,14 @@ public:
     size_t heartAt() const {return heartIndex;}
     // Height of the bar in a picture of the visit.
     static constexpr float edge=238;
-    static float ledgeView(const Scene& s,const Shot& shot) {
-        return shot.layer==Shot::Whole?s.follow:shot.layer==Shot::Cat && s.perched?1.f:0.f;
+    // The camera is at the taskbar, not at the desk.
+    static bool peeks(const Scene& s,const Shot& shot) {
+        return s.perched && s.guest.cat<0 && shot.layer!=Shot::Desk;
     }
     static constexpr float deskZoom=.91f,barZoom=1.2f,deskLift=.30f,barLift=.08f;
     static View camera(float angle,const Scene& s,const Shot& shot={}) {
-        float k=s.guest.cat>=0?0:ledgeView(s,shot);
         // The bar faces the viewer whichever way the desk is turned.
-        if(k) angle=std::remainder(angle,2*pi)*(1-k);
-        return View(angle,deskLift+(barLift-deskLift)*k);
+        return peeks(s,shot)?View(0,barLift):View(angle,deskLift);
     }
     // How far a leap has left the side of the desk.
     static Vec beyond(Vec at) {
@@ -241,8 +230,6 @@ public:
     // What a composed picture covers from side to side.
     Extent extent(const View& view,const Scene& s,const Surface& out,const Surface& second,
                   const Shadows& shadows,const Shot& shot={}) const {
-        // The mock taskbar of a single picture runs from edge to edge.
-        if(shot.layer==Shot::Whole && s.depart>0) return Extent::whole();
         Extent e;
         auto cover=[&](const Surface& surface,size_t from,size_t to) {
             for(size_t i=from;i<to;i++) {
@@ -272,19 +259,19 @@ public:
         const bool pair=s.guest.cat>=0;
         // Behaviors at the desk are centred on the cat. The desk keeps still
         // during a visit, except that a single picture has to follow the walk.
-        const float k=pair?0:ledgeView(s,shot);
+        const bool peek=peeks(s,shot);
         Vec subject=pair?Vec{s.pan,0,0}:s.depart>0?Vec{}:s.root.origin;
         if(!pair && s.depart>0 && shot.layer==Shot::Whole) {
             // Look a little below a stretched jump. A view from the side also
             // has to follow the way to the front.
             const float fall=std::min(0.f,s.root.origin.y);
-            subject={Visit::view(s.root.origin.x),fall-20*ease(-fall/50),s.root.origin.z*view.sine*view.sine};
+            subject={Visit::view(s.root.origin.x),fall-24*ease(-fall/50),s.root.origin.z*view.sine*view.sine};
         }
         float roll=s.pose.bodyRoll;
         float rest=pair?0:ease(-s.root.origin.z/78)*ease(s.pose.chest)*(1-s.depart);
         // A single picture steps back a little to keep a walking cat inside.
-        float room=!pair && shot.layer==Shot::Whole?.05f*s.depart*(1-k):0;
-        float zoom=deskZoom-s.margin-room-.05f*rest-.33f*s.wide+(barZoom-deskZoom)*k*k*k;
+        float room=!pair && shot.layer==Shot::Whole?.05f*s.depart:0;
+        float zoom=peek?barZoom:deskZoom-s.margin-room-.05f*rest-.33f*s.wide;
         Vec focus=subject+Vec{0,144-14*s.wide,25};
         // A lying cat is longer than it is tall. Centre the whole flank.
         float coil=s.pose.coil;
@@ -292,9 +279,8 @@ public:
         const Vec right{view.cosine,0,view.sine},front{-view.sine*view.tilt,view.lift,view.cosine*view.tilt};
         const Vec up=cross(front,right);
         // Zoom about the bar so that it never leaves its line.
-        Vec anchor=blend(Vec{0,150,0},Vec{0,150,0}+up*(170-edge),k)+right*shot.x-up*shot.y;
-        focus=blend(focus,brim,k);
-        if(k && shot.layer==Shot::Whole) focus.x=s.line;
+        Vec anchor=Vec{0,150,0}+right*shot.x-up*shot.y;
+        if(peek) {focus=brim;anchor=anchor+up*(170-edge);}
         // The desk sits in the middle of the depth range. Follow a long fall.
         if(shot.layer==Shot::Cat && !s.perched) anchor=anchor-front*(zoom*dot(front,beyond(s.root.origin)));
         auto frame=[&](Vec world){return anchor+(world-focus)*zoom;};
@@ -305,13 +291,6 @@ public:
             }
         };
         put(out,s.root);
-        // A jump passes behind the bar of a single picture with all four paws.
-        if(!pair && shot.layer==Shot::Whole && !s.perched && s.root.origin.y<0) {
-            float closest=-1e6f;
-            for(auto& v:out) closest=std::max(closest,dot(v.p,front));
-            const Vec back=front*std::max(0.f,closest+4-dot(frame(brim),front));
-            for(auto& v:out) v.p=v.p-back;
-        }
         size_t offset=out.size();
         out.insert(out.end(),props.begin(),props.end());
         for(auto group:groups) {

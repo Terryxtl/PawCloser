@@ -31,16 +31,3 @@ jobs:
             build/Release/PawCloserPanel.exe
           if-no-files-found: error
           retention-days: 14
-      - name: Record the native action reel
-        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reel]')))
-        run: |
-          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-            python -m pip install --only-binary=:all: --no-deps imageio-ffmpeg==0.6.0
-          }
-          python tools/record.py build/Release/render_test.exe PawCloser-Direct2D.mp4
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows' && hashFiles('PawCloser-Direct2D.mp4') != ''
-        with:
-          name: PawCloser-Direct2D
-          path: PawCloser-Direct2D.mp4
-          retention-days: 14

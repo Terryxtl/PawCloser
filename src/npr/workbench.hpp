@@ -15,7 +15,7 @@ enum class Demo { Rest, Keys, Mouse };
 class Workbench {
     Autonomy brain;
     bool configured=false,withdrawing=false,visiting=false,drag=false;
-    Motion signals;
+    Attention signals;
     Idle idle;
     Pupil pupil;
     // The eyes jump, the head follows them and the chest turns last.
@@ -315,7 +315,6 @@ class Workbench {
         if(right) {
             mirror(scene.pose);
             scene.root.origin.x=-scene.root.origin.x;
-            scene.line=-scene.line;
             scene.root.heading=-scene.root.heading;
         }
     }
@@ -358,7 +357,7 @@ class Workbench {
     void tick() {
         signals.track(followTicks>0);
         if(followTicks) {signals.aim(finger);--followTicks;}
-        signals.advance(dt);
+        signals.tick();
         if(responseTick==responseLength()) {
             responseTick=0;response=Gesture::None;
         }
@@ -439,9 +438,7 @@ class Workbench {
         if(response==Gesture::Pet) sweep+=.32*std::sin(pi*responseTick/petTicks);
         for(auto& joint:tail) sweep=joint.follow(sweep,21,dt);
     }
-    // Follow the working paw or let the attention wander. Use the 3D route
-    // clock here. The 2D portrait pivots at other times and its projected
-    // head turn would snap the skull sideways.
+    // Follow the working paw or let the attention wander.
     void attend(bool striking,bool occupied) {
         auto action=brain.current();
         idle.tick(action>=Behavior::Loaf && action<=Behavior::Roll);
@@ -467,7 +464,7 @@ class Workbench {
         eyeX.follow(to.x,24,dt);
         eyeY.follow(to.y,24,dt);
         double focus=signals.focus();
-        auto cue=signals.state().gaze;
+        auto cue=signals.gaze();
         look.follow(lerp(eyeX.x,cue.x,focus),8.5,dt);
         lookY.follow(lerp(eyeY.x,cue.y,focus),8.5,dt);
         torso.follow(look.x,3.6,dt);
@@ -608,7 +605,7 @@ public:
         withdrawing=visiting=summoned=drag=false;
         pending={};response=Gesture::None;responseTick=followTicks=pendingTicks=0;
         finger=cursor={};
-        signals=Motion{};signals.setTyping(!live && demo==Demo::Keys);
+        signals={};
         look=lookY=eyeX=eyeY=torso=rock=busy=sniff=pointerX=pointerY={};working=false;pupil={};
         for(auto& joint:tail) joint={};
         auto board=input.board;
@@ -754,7 +751,7 @@ public:
     bool performing() const {return music && dj.playing();}
     const DeckPlayer& player() const {return dj;}
     void hear(const Music& sample) {if(music) dj.hear(sample);}
-    void show(Demo value) {demo=value;signals.setTyping(!live && demo==Demo::Keys);}
+    void show(Demo value) {demo=value;}
     // The scripted performance alternates between the keys and the mouse.
     void setTyping(bool value) {show(value?Demo::Keys:Demo::Mouse);}
     void setLive(bool value) {
@@ -766,7 +763,6 @@ public:
         }
         live=value;
         clearIntent();
-        signals.setTyping(!live && demo==Demo::Keys);
     }
     void suppressTyping() {input.suppressTyping();}
     void cancelPending() {input.cancel();input.takeSound();}
@@ -803,7 +799,7 @@ public:
     Scene advance(double elapsed) {
         carry+=std::clamp(elapsed,0.,.1);
         while(carry+1e-12>=dt) {tick();carry-=dt;}
-        auto& cue=signals.state();
+        const auto gaze=signals.gaze();
         Scene scene;
         scene.clock=time;
         scene.give=cartoon.follow;
@@ -812,16 +808,16 @@ public:
         auto& p=scene.pose;
         p.breath=idle.breath();
         p.blink=idle.lids();
-        p.attention=float(cue.curiosity);
+        p.attention=float(signals.curiosity());
         p.pupil=pupil.value();
         pose(scene);
         p.squash*=cartoon.squash;
-        for(int i=0;i<2;i++) p.ears[i]+=float(cue.ear)+idle.ears(i);
+        for(int i=0;i<2;i++) p.ears[i]+=float(signals.ear())+idle.ears(i);
         // Check the path around the keys, then lift the eyes back to the hand.
         float walking=scene.depart*(1-scene.close);
         float path=walking*(1-.68f*p.attention);
         float focus=float(signals.focus());
-        float eyesX=float(lerp(eyeX.x,cue.gaze.x,focus)),eyesY=float(lerp(eyeY.x,cue.gaze.y,focus));
+        float eyesX=float(lerp(eyeX.x,gaze.x,focus)),eyesY=float(lerp(eyeY.x,gaze.y,focus));
         p.gazeX=std::clamp(eyesX*(1-path)+1.6f*p.yaw,-1.f,1.f);
         p.gazeY=eyesY*(1-walking*.68f)+.32f*walking;
         p.yaw+=.38f*float(look.x)*(1-path);

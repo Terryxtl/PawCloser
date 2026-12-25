@@ -36,7 +36,7 @@
 - 所选键盘上没有的键，落在最近的键帽上。
 - 绿幕模式下，绿眼睛的猫换成金色或冰蓝色眼睛，避免被抠掉。
 - 不使用直播采集时，窗口不会出现在 OBS 的窗口列表中。
-- 开启直播采集后，召唤在采集窗口内完成，猫扒住的是画面里的示意任务栏，不会去真实的任务栏。
+- 召唤时猫会离开采集窗口，去真实的任务栏。这段时间「窗口采集」只拍到键盘和鼠标，要拍到整段请用「显示器采集」。
 
 <a id="panel"></a>
 
@@ -86,7 +86,7 @@ pwsh -File tests/installer.ps1 build/PawCloser-Setup-0.1.0.exe build/PawCloser.e
 | --- | --- |
 | [board.hpp](../src/board.hpp) | 九种键盘的键帽尺寸、扫描码和查找。共用一个外壳，键距随列数变化 |
 | [keymap_win.hpp](../src/keymap_win.hpp) | 由输入语言推断键盘标准，由扫描码取得键帽字母。每种语言只取一次，不读取按键状态 |
-| [text.hpp](../src/text.hpp) | 179 条文案 × 9 种语言。缺少任何一种语言都无法编译 |
+| [text.hpp](../src/text.hpp) | 178 条文案 × 9 种语言。缺少任何一种语言都无法编译 |
 | [screens.hpp](../src/screens.hpp) | 位置按显示器的比例保存，与分辨率和缩放无关 |
 | [screens_win.hpp](../src/screens_win.hpp) | 枚举显示器，以设备接口路径识别同一台显示器 |
 | [integration_menu_win.hpp](../src/integration_menu_win.hpp) | 菜单和直播采集的窗口样式 |
@@ -127,7 +127,7 @@ pwsh -File tests/installer.ps1 build/PawCloser-Setup-0.1.0.exe build/PawCloser.e
 ## 待完成
 
 1. 用两台缩放不同的显示器检查拖动、拔插、切换主屏和睡眠唤醒。
-2. 在 OBS 中检查两种背景，并确认直播模式下任务栏和 Alt+Tab 中没有多余条目。
+2. 在 OBS 中检查两种背景和召唤期间的画面，并确认直播模式下任务栏和 Alt+Tab 中没有多余条目。
 3. 切换输入语言，确认键盘和键名随之变化。用真实的 ISO、JIS 键盘核对落点。
 4. 请母语者审阅八种译文。
 5. 注销并重新登录，确认开机启动。

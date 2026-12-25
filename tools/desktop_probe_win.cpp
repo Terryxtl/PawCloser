@@ -236,7 +236,7 @@ bool runTrial(Fields& fields,Graphics& graphics,TapGuard<FocusProbe>& guard,int 
     fields.focus(field);
     DesktopTrial sample;
     auto scene=sample.advance(0);
-    graphics.present({},0,{},&scene);
+    graphics.present(0,{},&scene);
     auto last=Clock::now();
     fields.pumpUntil(last+8ms,field);
     auto begin=Clock::now();
@@ -255,7 +255,7 @@ bool runTrial(Fields& fields,Graphics& graphics,TapGuard<FocusProbe>& guard,int 
         guard.poll(sample);
         if(sample.decision!=Verdict::Pending && decision<0) decision=elapsed();
         scene=sample.advance(dt);
-        graphics.present({},0,{},&scene);
+        graphics.present(0,{},&scene);
         if(sample.responded() && first<0) first=elapsed();
         last=now;
         next=std::max(next+16667us,now);
@@ -338,7 +338,7 @@ int run() {
         fields.requireFocus(nullptr);
         auto view=child(L"STATIC",nullptr,0,300-2*scale,70,4*scale,34*scale/10,WS_EX_NOREDIRECTIONBITMAP);
         npr::Scene scene;
-        auto graphics=connect(view,Preference::Auto,false,std::nullopt,{},true,0,{},&scene);
+        auto graphics=connect(view,Preference::Auto,false,std::nullopt,0,{},&scene);
         std::printf("adapter\t%ls\t%ls\n",adapterKey(graphics->selected.id).c_str(),architecture(graphics->selected.type));
         for(auto trial:{Trial::Plain,Trial::Password,Trial::Switch,Trial::Resume,Trial::Click})
             ok&=runTrial(fields,*graphics,guard,scale,trial);

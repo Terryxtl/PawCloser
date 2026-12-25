@@ -26,7 +26,7 @@ While dragging, the pointer picks the DPI. Using the window rectangle makes a gr
 
 - Evidence: `src/npr/stage.hpp` · Stage::extent, Footprint, `src/desktop_win.hpp` · keepColumns, `src/windows.cpp` · App::trimSides, `tests/baseline.cpp` · footprint, `tests/desktop_win.cpp`
 
-The picture stays 400 × 340 logical pixels, because lying cats reach column 391 and a shift change uses all of it. A window region keeps only the columns in use: 60 to 320 for the default cat at the desk. It widens at once and narrows after 45 frames. Clicks beside it reach other windows without polling the pointer. The region also clips the DirectComposition picture, so anything new that is drawn on the desk must be counted in `Stage::extent` or `Graphics::extent`. Window coordinates and saved spots do not change. Streams, benchmarks and the 2D fallback keep the full window.
+The picture stays 400 × 340 logical pixels, because lying cats reach column 391 and a shift change uses all of it. A window region keeps only the columns in use: 60 to 320 for the default cat at the desk. It widens at once and narrows after 45 frames. Clicks beside it reach other windows without polling the pointer. The region also clips the DirectComposition picture, so anything new that is drawn on the desk must be counted in `Stage::extent` or `Graphics::extent`. Window coordinates and saved spots do not change. Streams and benchmarks keep the full window.
 
 ## Streaming
 

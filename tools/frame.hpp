@@ -95,6 +95,23 @@ public:
         shade(left,width,shadows,dy);
         overlay(mesh,surface,view,left,width,pose,cat,dy,&shadows);
     }
+    // A whole scene in one picture. At the taskbar the paper shows below the
+    // edge, like the desktop does under the live window.
+    void picture(const Stage& stage,const Surface& surface,View view,int left,int width,
+                 const Scene& scene,const Shadows& shadows,int dy=0) {
+        if(Stage::peeks(scene,{})) {
+            Shot shot;
+            shot.layer=Shot::Cat;
+            layer(stage,surface,view,left,width,scene.pose,shadows,dy,scene.cat,shot,true,1<<30);
+            return;
+        }
+        shade(left,width,shadows,dy);
+        for(Part each:{Part{0,stage.barAt(),false},Part{stage.heartAt(),stage.batch.indices.size(),false}}) {
+            part=each;
+            overlay(stage.batch,surface,view,left,width,scene.pose,scene.cat,dy,&shadows);
+        }
+        part={};
+    }
     // One of the two layers of a visit, over whatever is on the frame. Rows
     // from `clip` down belong to the taskbar.
     void layer(const Stage& stage,const Surface& surface,View view,int left,int width,

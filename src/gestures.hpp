@@ -1,5 +1,5 @@
 #pragma once
-#include "drawing.hpp"
+#include "point.hpp"
 #include "npr/model.hpp"
 
 namespace paw {

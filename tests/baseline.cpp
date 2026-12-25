@@ -67,7 +67,7 @@ static void framing() {
     float margin=100;
     for(int i=1;i<=1200;i++) {
         Scene scene=study.advance(1./60);
-        // A jump leaves through the bar, and only the front view follows it.
+        // Only the front view follows a jump.
         const bool jump=scene.perched || scene.root.origin.y<0;
         if(Visit::unseen(scene,Visit::usual)) continue;
         // Vary the view without allocating a fresh mesh for each sample.
