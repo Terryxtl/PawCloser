@@ -11,9 +11,9 @@ Do not enlarge the head through `HeadFrame`. Scaling it from .93 to .97 with ful
 
 ## Expressions
 
-Verified on Windows x64 LLVM-MinGW Release, `b5dc347` plus uncommitted changes, 59/59 CTest including WARP. Evidence: `src/npr/eyes.hpp` · express, `src/npr/motion.hpp` · EyeShape, `src/npr/idle.hpp` · feel, `src/npr/workbench.hpp` · advance, interact, `tests/behavior_pose.cpp` · expressions, `tests/idle.cpp` · still.
+Verified on Windows x64 LLVM-MinGW Release, `b5dc347` plus uncommitted changes, 59/59 CTest including WARP. Evidence: `src/npr/eyes.hpp` · express, `src/npr/motion.hpp` · EyeShape, `src/npr/idle.hpp` · feel, `src/npr/workbench.hpp` · expression, `src/npr/gesture_reply.hpp` · Reply::pose, `tests/behavior_pose.cpp` · expressions, `tests/idle.cpp` · still.
 
-`Posture::blink` only closes both eyes. `Posture::eyes` shapes them: `wide`, `smile`, `wink`, `cross`, `spark`. `express` sets them per behaviour, `interact` per gesture, `Idle::feel` between actions. They must be flat where a leaf dwells, like every other envelope.
+`Posture::blink` only closes both eyes. `Posture::eyes` shapes them: `wide`, `smile`, `wink`, `cross`, `spark`. `express` sets them per behaviour, `Reply::pose` per gesture, `Idle::feel` between actions. They must be flat where a leaf dwells, like every other envelope.
 
 - A half `blink` cuts the eye flat and reads as a glare, above all with the head down. For a soft mood use `smile` with little `blink`, and add `wide` when the head nods. Keep the flat lid (`wide` below -0.3) for annoyed, tired or hunting cats.
 - Shut eyes arch down (asleep) at `smile` 0 and up (joy) at 1. In between the line is straight.

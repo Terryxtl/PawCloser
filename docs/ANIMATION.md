@@ -25,8 +25,8 @@
 
 | 阶段 | 内容 | 代码 |
 | --- | --- | --- |
-| P0-A 体型 | 四肢截面取自锥形肌肉胶囊的侧影，屈到底也不会翻面。肢体根部与躯干之间用圆角曲面衔接，条纹和明暗随之连续 | [muscle.hpp](../src/npr/muscle.hpp)、[fillet.hpp](../src/npr/fillet.hpp)、`rig.hpp` |
-| P0-A 爪型 | 圆掌最宽处抬到离地约 10，向下收圆，手腕和脚踝收细。四个脚趾有真实的凹槽，趾缝只画短线，前后爪都有粉色肉球 | [model.hpp](../src/npr/model.hpp)、[coat.hlsl](../src/npr/coat.hlsl)、`rig.hpp` |
+| P0-A 体型 | 四肢截面取自锥形肌肉胶囊的侧影，屈到底也不会翻面。肢体根部与躯干之间用圆角曲面衔接，条纹和明暗随之连续 | [muscle.hpp](../src/npr/muscle.hpp)、[fillet.hpp](../src/npr/fillet.hpp)、[posed_limb.hpp](../src/npr/posed_limb.hpp) |
+| P0-A 爪型 | 圆掌最宽处抬到离地约 10，向下收圆，手腕和脚踝收细。四个脚趾有真实的凹槽，趾缝只画短线，前后爪都有粉色肉球 | [model.hpp](../src/npr/model.hpp)、[coat.hlsl](../src/npr/coat.hlsl)、`posed_limb.hpp` |
 | P0-B 步态 | 更少、更长的步子，四拍次序左后、左前、右后、右前。支撑爪锁在世界坐标，落地前减速 | [route.hpp](../src/npr/route.hpp)、[ik.hpp](../src/npr/ik.hpp) |
 | P0-C 避让 | 27 个椭圆截面的锥形胶囊代理。一次小型柔顺投影求出肘膝摆动、悬空爪和头部的最小让位，支撑爪和正在敲键的爪不动 | [proxy.hpp](../src/npr/proxy.hpp)、[separation.hpp](../src/npr/separation.hpp) |
 | P1 动作 | 动作前的反向预备、耳尾和皮肉的跟随、压扁与拉伸，各自独立可调。揣手前爪前移，肘部不再压进后腿 | [behavior_pose.hpp](../src/npr/behavior_pose.hpp) |
@@ -48,7 +48,7 @@
 
 | 现象 | 处理 | 代码 |
 | --- | --- | --- |
-| 舔爪、洗脸、踩奶每一下都一样 | 每一下的轻重、快慢、落点都不同。舔久了会停下看爪子，洗久了会重新舔湿爪子 | `behavior_pose.hpp` · `vary`、[murmur.hpp](../src/npr/murmur.hpp) |
+| 舔爪、洗脸、踩奶每一下都一样 | 每一下的轻重、快慢、落点都不同。舔久了会停下看爪子，洗久了会重新舔湿爪子 | [leaf.hpp](../src/npr/leaf.hpp) · `vary`、[murmur.hpp](../src/npr/murmur.hpp) |
 | 头部到位后瞬间停死 | 起动快、收尾慢，略微过头再回落 | `murmur.hpp` · `arrive` |
 | 保持姿势时像定格 | 头部缓慢微漂，动作中眼神也会游移，睡着时爪子和耳朵偶尔抽动 | `workbench.hpp`、`idle.hpp` · `twitch` |
 | 耳尾在长动作里拖、短动作里僵 | 滞后按时间算（0.11 秒），尾尖比尾根再晚一拍 | `behaviorPose` |

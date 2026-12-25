@@ -22,11 +22,11 @@
 | 部分 | 内容 |
 | --- | --- |
 | [autonomy.hpp](../src/autonomy.hpp) | 30 条行为序列、七项内部状态、性格参数。内部状态 4 Hz 更新，到时才评分 |
-| [behavior_pose.hpp](../src/npr/behavior_pose.hpp) | 42 种动作的姿态，叠加在路线姿态上。首尾回到坐姿、趴姿或搭边姿势 |
+| [behavior_pose.hpp](../src/npr/behavior_pose.hpp) | 42 种动作的姿态，叠加在路线姿态上。首尾回到坐姿、趴姿或搭边姿势。共用的节奏和包络在 [leaf.hpp](../src/npr/leaf.hpp)，较大的动作按主题放在 `leaf_*.hpp` |
 | [idle.hpp](../src/npr/idle.hpp) | 动作之间的呼吸、眨眼、视线、重心和耳朵小动作，以及摆尾和尾尖抽动的时机 |
 | [tail.hpp](../src/npr/tail.hpp) | 尾巴自己的动作：松松翘着、放在地上、竖起、卷到脚边四种姿态轮换。被召唤时竖起，回家路上放低，敲键盘时多半卷着或放下。摆动从尾根传到尾尖，偶尔尾尖连抽一到三下。行走时随步伐摆动，睡着后变轻 |
 | [spine.hpp](../src/npr/spine.hpp) | 躯干的弯曲、扭转、压扁和收拢，肩、髋、颈跟随 |
-| [workbench.hpp](../src/npr/workbench.hpp) | 优先级、落爪与收爪、路线、手势请求合并 |
+| [workbench.hpp](../src/npr/workbench.hpp) | 优先级与手势请求合并。落爪与收爪在 [desk_paws.hpp](../src/npr/desk_paws.hpp)，往返任务栏在 [trip.hpp](../src/npr/trip.hpp)，手势回应的姿态在 [gesture_reply.hpp](../src/npr/gesture_reply.hpp) |
 | [gestures.hpp](../src/gestures.hpp) | 12 种手势判定。双手比心使用第二只手 |
 
 共 44 种叶行为，其中靠近与折返由路线控制器执行。评分为零的序列不参选。最近四次选过的序列降权，各动作另有冷却。趴姿动作被打断后总是先经过「醒来」，亲近动作被打断后折返。

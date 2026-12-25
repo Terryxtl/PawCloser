@@ -2,7 +2,7 @@
 
 - Status: verified on Windows x64 LLVM-MinGW Release: CTest including WARP, offline renders, and one recorded round trip on a single 1080p display at 100%. Several displays, mixed DPI, an automatic hide and a desk high on the screen are covered by tests only.
 - Last verified revision: `0d3174a` plus uncommitted changes
-- Evidence: `src/npr/visit.hpp` · Visit::leap, climb, drop, bound, unseen, `src/npr/route.hpp` · Bench::rim, Route::marks, pace, trackWidth, `src/npr/workbench.hpp` · Workbench::taskbar, away, aloft, outward, `src/npr/stage.hpp` · Stage::Shot, beyond, compose, `src/npr/sill.hpp` · Sill, `src/visit_win.hpp` · Taskbar, VisitWindow, `src/graphics.hpp` · presentOuting, `src/windows.cpp` · survey, paintVisit, `tests/visit.cpp`, `tests/npr_win.cpp` · layers, `tests/desktop_win.cpp` · visit
+- Evidence: `src/npr/visit.hpp` · Visit::leap, climb, drop, bound, unseen, `src/npr/route.hpp` · Bench::rim, Route::marks, pace, trackWidth, `src/npr/workbench.hpp` · Workbench::taskbar, `src/npr/trip.hpp` · Trip::travel, away, aloft, outward, `src/npr/stage.hpp` · Stage::Shot, beyond, compose, `src/npr/sill.hpp` · Sill, `src/visit_win.hpp` · Taskbar, VisitWindow, `src/graphics.hpp` · presentOuting, `src/windows.cpp` · survey, paintVisit, `tests/visit.cpp`, `tests/npr_win.cpp` · layers, `tests/desktop_win.cpp` · visit
 
 ## Moves
 
