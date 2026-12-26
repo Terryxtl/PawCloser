@@ -7,13 +7,14 @@ mod cat;
 mod controls;
 mod field;
 mod host;
+mod icons;
 mod pages;
 mod theme;
 
 use field::{Submit, TextInput};
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, KeyBinding, QuitMode, SharedString, Subscription,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, actions, prelude::*, px,
+    TitlebarOptions, WeakEntity, Window, WindowBounds, WindowHandle, WindowOptions, actions, prelude::*, px,
     size,
 };
 use host::{Coat, Message, State};
@@ -21,7 +22,7 @@ use pages::Page;
 use std::{collections::HashMap, io::BufRead, time::Duration};
 use theme::Theme;
 
-actions!(panel, [Tab, TabBack]);
+actions!(panel, [Tab, TabBack, Escape]);
 
 pub struct Panel {
     language: i32,
@@ -29,6 +30,9 @@ pub struct Panel {
     coats: Vec<Coat>,
     state: State,
     page: Page,
+    /// The request name of the list that is open.
+    open: Option<&'static str>,
+    me: WeakEntity<Self>,
     /// The cat whose card is open. None follows the one on duty.
     chosen: Option<usize>,
     name: Entity<TextInput>,
@@ -36,6 +40,8 @@ pub struct Panel {
     filled: (usize, String),
     awake: bool,
     theme: Theme,
+    /// Windows 11 fonts are there.
+    variable: bool,
     focus: FocusHandle,
     _watch: Vec<Subscription>,
 }
@@ -77,11 +83,14 @@ impl Panel {
             coats: first.coats,
             state,
             page: Page::Desk,
+            open: None,
+            me: cx.weak_entity(),
             chosen: None,
             name,
             filled: (usize::MAX, String::new()),
             awake: true,
             theme,
+            variable: theme::variable(cx),
             focus,
             _watch: watch,
         };
@@ -155,10 +164,10 @@ fn title(text: &HashMap<String, String>) -> String {
 }
 
 fn open(first: Message, state: State, cx: &mut App) -> gpui::Task<gpui::Result<WindowHandle<Panel>>> {
-    let bounds = Bounds::centered(None, size(px(900.), px(680.)), cx);
+    let bounds = Bounds::centered(None, size(px(940.), px(700.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(680.), px(480.))),
+        window_min_size: Some(size(px(820.), px(500.))),
         titlebar: Some(TitlebarOptions {
             title: first.text.as_ref().map(|t| title(t).into()),
             ..Default::default()
@@ -215,7 +224,7 @@ fn main() {
     let inbox = read();
     gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(move |cx: &mut App| {
         field::bind(cx);
-        cx.bind_keys([KeyBinding::new("tab", Tab, None), KeyBinding::new("shift-tab", TabBack, None)]);
+        cx.bind_keys([KeyBinding::new("tab", Tab, None), KeyBinding::new("shift-tab", TabBack, None), KeyBinding::new("escape", Escape, None)]);
         cx.spawn(async move |cx| {
             // The first two lines are the words and the state.
             let (mut first, mut window) = (None, None);

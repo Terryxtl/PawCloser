@@ -1,7 +1,7 @@
 # Settings panel
 
 - Status: verified on Windows 11 x64, one 100% display, with LLVM-MinGW for the host and MSVC Rust 1.100 for the panel. MSVC syntax check of the host passed. IME composition, other scaling, screen readers and the installed copy are unverified.
-- Last verified revision: `0d3174a` plus uncommitted changes
+- Last verified revision: `04b4fe1` plus uncommitted changes
 - Evidence: `src/panel_win.hpp` · PanelView, PanelRequest, panelCommand, PanelProcess, `src/child_win.hpp` · launchChild, `src/command_win.hpp`, `src/windows.cpp` · menu, openPanel, brokenPanel, readPanel, obey, choose, `panel/src/`, `tests/panel_win.cpp`
 
 ## Ownership
@@ -30,14 +30,27 @@ The host sends the whole `PAW_TEXT` table by name and the breed colours, so `pan
 
 The theme (0 follows Windows, 1 light, 2 dark) is a host setting like the rest. `Theme::of` picks the colours, `Theme::frame` gives the native title bar the sidebar colour through DWM. Windows 10 refuses the colours and only takes the dark flag.
 
+## Look
+
+- Orange marks what is on, plus one strong button per page. Everything else stays neutral. Colours live in `theme.rs`, shadows in `Theme::lift`.
+- `Panel::pick` shows options side by side when they are few and short, and as a list otherwise. The width is estimated from the label, so a long translation turns into a list by itself. Do not choose the form by hand.
+- Text follows the Windows 11 ramp through `theme.rs` · Ramp: 12/16, 14/20 and 20/28. Do not set a size without its line height, or GPUI uses 1.618.
+- Microsoft YaHei UI and JhengHei UI have no semibold, so 600 comes out as bold. Mark a chosen item with colour, not weight.
+- Latin languages use the Segoe UI Variable Text and Display cuts when both are installed, and Segoe UI otherwise. The fallback on Windows 10 is untested.
+- `cat.rs` copies the front view of the 3D cats in `docs/art/cats.webp`: huge low eyes, small ears, tiny muzzle. Compare with that picture after a change to the model.
+- Knobs glide with `with_spring`, which keeps its position by element ID. A state from the host retargets it.
+- Icons are inline SVG in `icons.rs`. `svg().data` needs no asset source.
+
 ## Pitfalls
+
+- An open list needs the occluding layer in `render` below it. With `on_mouse_down_out` instead, a press on its own button would close and reopen it.
 
 - `gestures.hpp` and `settings_win.hpp` must come before `windows.h`, which defines `near`.
 - Cargo reads `panel/.cargo/config.toml` from the working directory. Build inside `panel/`, or the static C runtime is lost.
 - Darken cream by RGB channel. Lowering HSL lightness turns it orange.
 - Group opacity in GPUI applies to each path. Overlapping shapes show through.
 - After its appearance callback GPUI sets the dark title bar flag from Windows again (`gpui_platform_windows` · handle_system_theme_changed). Call `Theme::frame` from a spawned task, or a fixed theme loses its title bar.
-- `PrintWindow` captures the title bar but not the GPUI content. For the content use `Window::render_to_image` in a scratch copy with the `test-support` feature. Both work on a locked session.
+- `PrintWindow` captures the title bar but not the GPUI content. For the content use `Window::render_to_image` in a scratch copy with the `test-support` feature. Both work on a locked session. A window opened with `show: false` renders a 1 by 1 image; one placed off screen gets a default size, so call `Window::resize` after opening. `Window::dispatch_event` and `dispatch_keystroke` drive the controls there, and the requests appear on standard output.
 
 ## Checks
 
