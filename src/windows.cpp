@@ -7,6 +7,7 @@
 #include "graphics.hpp"
 #include "benchmark_win.hpp"
 #include "desktop_win.hpp"
+#include "gamepad_win.hpp"
 #include "camera_win.hpp"
 #include "frame_wait_win.hpp"
 #include "settings_win.hpp"
@@ -48,6 +49,7 @@ class App {
     npr::Animator animator;
     npr::Workbench workbench;
     DesktopInput input;
+    Gamepads pads;
     CameraWorker camera;
     PanelProcess panel;
     std::vector<Screen> panelScreens; // refreshed now and then while the panel is open
@@ -99,13 +101,7 @@ class App {
     TrayIcon trayIcon;
     TrayClicks trayClicks;
     bool updateTip() {
-        std::wstring tip=L"PawCloser · ";
-        // The camera comes first, in case a long line is cut off.
-        if(camera.active()) tip+=std::wstring(tr(Text::TipCamera))+L" · ";
-        if(music.active()) tip+=std::wstring(tr(Text::TipMusic))+L" · ";
-        tip+=workbench.musical()?settings.cats.name(workbench.expected()):input.showingKeys()?tr(Text::TipKeys):
-             input.enabled()?tr(Text::TipSync):settings.cats.name(working?workbench.expected():settings.cats.current);
-        return trayIcon.update(camera.active(),tip);
+        return trayIcon.update(camera.active(),L"PawCloser");
     }
     void stopCamera(bool error=false) {
         if(camera.active()) {
@@ -1085,7 +1081,10 @@ class App {
         if(benchmark.active()) scene=benchmark.advance(dt);
         else if(working) {
             if(GetTickCount64()>=nextLayoutCheck) furnish();
-            if(!pressed && !inMenu && !workbench.musical()) input.poll(hwnd,workbench);
+            if(!pressed && !inMenu && !workbench.musical()) {
+                if(input.receiving()) workbench.gamepad(pads.poll(GetTickCount64()));
+                input.poll(hwnd,workbench);
+            }
             if(music.active()) {
                 auto sample=music.poll();
                 switchDeck(sample.dance);

@@ -66,6 +66,7 @@ class DesktopInput {
     const KeyNames* names=nullptr;
     void reset() {foreground={};guard.reset();}
 public:
+    bool receiving() const {return session.receiving();}
     bool enabled() const {return session.enabled();}
     bool showingKeys() const {return details;}
     // Must outlive the session. Legends point into it.

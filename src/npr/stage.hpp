@@ -59,6 +59,8 @@ class Stage {
     // The far edge of the taskbar hides the cat.
     static constexpr Vec brim{Bench::rim.x,Bench::rim.y,Bench::rim.z-24};
     size_t consoleStart=0,platterStart[2]{},dialStart=0,sliderStart=0;
+    size_t arcadeStart=0,shaft[2]{},knob[2]{};
+    struct Button {size_t light,top,end;} buttons[PadState::Count]{};
     std::vector<Group> groups;
     void face(Vec a,Vec b,Vec c,Vec d,Vec pigment) {
         Vec n=unit(cross(b-a,c-a));
@@ -114,6 +116,52 @@ class Stage {
             props.push_back(v);
         }
         batch.indices.insert(batch.indices.end(),{i,i+1,i+2,i,i+2,i+3});
+    }
+    void arcade() {
+        arcadeStart=props.size();
+        Vec ink{.13f,.12f,.19f},ivory{1,.86f,.64f};
+        Vec colour[]={{1,.17f,.09f},{.06f,.64f,.83f}};
+        block({0,10,106},85,30,10,7,2,ink);
+        block({0,12,106},83,28,3,6,1,ivory);
+        for(int i=0;i<2;i++) {
+            auto base=ArcadePose::pivot(i);
+            disc(base+Vec{0,2,0},2,{{15,ink},{12,colour[i]},{10,ink}});
+        }
+        constexpr Vec faceColour[]={{.14f,.82f,.34f},{1,.16f,.13f},{.08f,.50f,1},{1,.75f,.08f}};
+        constexpr int letters[][5]={{2,5,7,5,5},{6,5,6,5,6},{5,5,2,5,5},{5,5,2,2,2}};
+        for(int k=0;k<PadState::Count;k++) {
+            Vec top=ArcadePose::key(k);
+            float r=k<4?8:k<8?5.4f:k<10?4.5f:3.1f;
+            Vec tint=k<4?faceColour[k]:k<8?colour[k%2]:ink*2;
+            Vec base{top.x,13,top.z};
+            disc(base,1.2f,{{r+1.6f,ink}});
+            auto& button=buttons[k];
+            button.light=props.size();
+            // A luminous collar rises out of the dark socket as the cap sinks.
+            disc(base-Vec{0,1,0},1,{{r+1.5f,{1,.98f,.52f}}});
+            button.top=props.size();
+            disc(top,top.y-12,{{r,tint}});
+            if(k<4) for(int y=0;y<5;y++) for(int x=0;x<3;x++) {
+                if(!(letters[k][y] & (4>>x))) continue;
+                Vec c=top+Vec{(x-1)*1.65f,.08f,(y-2)*1.8f};
+                Vec a{.85f,0,0},b{0,0,.92f};
+                face(c-a+b,c+a+b,c+a-b,c-a-b,ink);
+            }
+            button.end=props.size();
+        }
+        for(int i=0;i<2;i++) {
+            Vec base=ArcadePose::pivot(i);
+            shaft[i]=props.size();
+            disc(base+Vec{0,18,0},18,{{3.5f,ink}});
+            knob[i]=props.size();
+            auto point=[&](int u,int v) {
+                float a=u*pi/8,b=(v-5)*pi/10;
+                Vec n{std::sin(a)*std::cos(b),std::sin(b),std::cos(a)*std::cos(b)};
+                return SurfacePoint{ArcadePose{}.ball(i)+n*ArcadePose::radius,n};
+            };
+            for(int v=0;v<10;v++) for(int u=0;u<16;u++)
+                sheet({point(u,v),point(u+1,v),point(u+1,v+1),point(u,v+1)},colour[i]);
+        }
     }
     // The mouse: a smooth shell on a dark base, two buttons and a wheel.
     void pointer(Vec cream,Vec orange,Vec mocha) {
@@ -237,6 +285,7 @@ public:
         pointer(cream,orange,mocha);
         groups.push_back({start,props.size(),{-1,-1}});
         console();
+        arcade();
         rimStart=props.size();
         rimIndex=batch.indices.size();
         bar();
@@ -369,7 +418,7 @@ public:
         }
         // The keyboard and the console trade places. A hidden prop shrinks to
         // a point, so the immutable index buffer still draws nothing for it.
-        float swap=s.deck.swap,away=1-ease(swap/.55f),here=ease((swap-.45f)/.55f);
+        float swap=std::max(s.deck.swap,s.arcade.swap),away=1-ease(swap/.55f),here=ease((s.deck.swap-.45f)/.55f);
         auto shrink=[&](size_t from,size_t to,Vec about,float k) {
             if(k!=1) for(size_t i=from;i<to;i++) out[offset+i].p=about+(out[offset+i].p-about)*k;
         };
@@ -390,9 +439,26 @@ public:
             spin(platterStart[1],dialStart,Console::platter(1),s.deck.platter[1]);
             spin(dialStart,sliderStart,Console::dial,s.deck.dial);
             float slide=Console::slider(s.deck.slider).x-Console::slider(.5f).x;
-            for(size_t i=sliderStart;i<rimStart;i++) out[offset+i].p.x+=slide;
+            for(size_t i=sliderStart;i<arcadeStart;i++) out[offset+i].p.x+=slide;
         }
-        shrink(consoleStart,rimStart,{0,0,105},here);
+        shrink(consoleStart,arcadeStart,{0,0,105},here);
+        float show=ease((s.arcade.swap-.45f)/.55f);
+        if(show>0) for(int k=0;k<PadState::Count;k++) {
+            auto button=buttons[k];
+            float amount=s.arcade.press[k];
+            if(amount<=0) continue;
+            for(size_t i=button.light;i<button.top;i++) out[offset+i].p.y+=1.8f*ease(amount*6);
+            for(size_t i=button.top;i<button.end;i++) out[offset+i].p.y-=3*amount;
+        }
+        if(show>0) for(int j=0;j<2;j++) {
+            auto delta=s.arcade.offset[j];
+            for(size_t i=shaft[j];i<(j?rimStart:shaft[1]);i++) {
+                auto& v=out[offset+i];
+                // The bottom stays in the socket while the knob moves as one piece.
+                v.p=v.p+delta*(i<knob[j]?(v.p.y-ArcadePose::pivot(j).y)/18:1.f);
+            }
+        }
+        shrink(arcadeStart,rimStart,{0,0,102},show);
         for(size_t i=offset;i<offset+heartStart;i++) out[i].p=frame(out[i].p);
         Vec center=Vec{0,150,0}+right*(113+shot.x)+up*(92+14*s.heart-shot.y)+front*185;
         for(size_t i=heartStart;i<props.size();i++) {

@@ -2,6 +2,7 @@
 #include "../desk_input.hpp"
 #include "ik.hpp"
 #include "deck.hpp"
+#include "arcade.hpp"
 #include "gait_adaptation.hpp"
 #include "motion_variation.hpp"
 
@@ -60,6 +61,7 @@ struct Scene {
     Placement root;
     Bench bench;
     DeckPose deck;
+    ArcadePose arcade;
     Point pointer{};
     float depart=0,close=0,grip=0,heart=0,margin=0;
     bool perched=false; // behind the taskbar on a visit

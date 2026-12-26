@@ -18,7 +18,7 @@
 - [Cats, shift changes and music](modules/cats-music.md) — breed parameters, two-cat timeline, console contacts, beat tracking and loopback rules.
 - [Desktop integration](modules/desktop-integration.md) — nine keyboards, translations, per-display spots, DPI, window sides, streaming capture, startup and the MSVC literal limit.
 - [Settings panel](modules/settings-panel.md) — GPUI child process, pipe protocol, request gating, shared text and breed colours, build and isolated checks.
-- [Desktop input](testing/desktop.md#desktop-input) — consent, password checks, key displays, registration, audio, scaling and session recovery.
+- [Desktop input](testing/desktop.md#desktop-input) — XInput gamepads and arcade contacts, consent, password checks, key displays, registration, audio, scaling and session recovery.
 - [Native field probe](testing/desktop.md#native-field-probe) — foreground test window, synthetic packets and first feedback timing.
 - [Browser field probe](testing/desktop.md#browser-field-probe) — rapid focus changes, shared HWND, password verdicts and worker timing.
 - [Desk audio](testing/desktop.md#desk-audio) — PCM lifetime, preview, independent levels and mute rules.

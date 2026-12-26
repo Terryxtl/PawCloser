@@ -143,7 +143,6 @@ impl Panel {
             self.text = text;
             self.language = message.language;
             self.coats = message.coats;
-            window.set_window_title(&title(&self.text));
         }
         if let Some(state) = message.state {
             if self.open == Some("device") && (state.camera || state.cameras != self.state.cameras) {
@@ -162,17 +161,13 @@ impl Panel {
     }
 }
 
-fn title(text: &HashMap<String, String>) -> String {
-    format!("PawCloser · {}", text.get("SettingsTitle").map_or("", |t| t))
-}
-
 fn open(first: Message, state: State, cx: &mut App) -> gpui::Task<gpui::Result<WindowHandle<Panel>>> {
     let bounds = Bounds::centered(None, size(px(940.), px(700.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(820.), px(500.))),
         titlebar: Some(TitlebarOptions {
-            title: first.text.as_ref().map(|t| title(t).into()),
+            title: Some("PawCloser".into()),
             ..Default::default()
         }),
         ..Default::default()

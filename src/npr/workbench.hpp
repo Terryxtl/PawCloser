@@ -42,11 +42,12 @@ class Workbench {
     bool greeted=false;
     // The console replaces the keyboard while the cat listens to music.
     DeckPlayer dj;
+    Arcade arcade;
     bool music=false;
     int swapTick=0;
     static constexpr int swapTicks=132;
     // Nothing is being played and no paw is near the desk.
-    bool pawsClear() const {return !input.striking() && paws.floored() && !paws.keying() && !dj.busy();}
+    bool pawsClear() const {return !arcade.busy() && !input.striking() && paws.floored() && !paws.keying() && !dj.busy();}
     void swapDesk() {
         int goal=music?swapTicks:0;
         if(swapTick==goal) return;
@@ -58,7 +59,7 @@ class Workbench {
         swapTick+=music?1:-1;
     }
     // Something other than the keyboard is on the desk, or on its way.
-    bool cleared() const {return music || swapTick;}
+    bool cleared() const {return music || swapTick || arcade.busy();}
     const Breed& breed() const {return breeds[cat];}
     int greetLength() const {return int(breed().greeting.seconds*240+.5f);}
     // The body is committed to a finite move that no request may cut short.
@@ -119,7 +120,7 @@ class Workbench {
         bool floor=paws.floored();
         if(withdrawing && !floor) return;
         withdrawing=false;
-        bool free=!drag && !engaged() && !dj.busy() && !dj.playing() && reply.response==Gesture::None && !reply.pendingTicks && !followTicks && !input.busy();
+        bool free=!arcade.busy() && !drag && !engaged() && !dj.busy() && !dj.playing() && reply.response==Gesture::None && !reply.pendingTicks && !followTicks && !input.busy();
         bool ready=free && ((!trip.away() && !approaching()) || (visiting && atRim()));
         auto before=brain.current();
         // Keys and the mouse move for the user or for the demonstration, never
@@ -223,7 +224,10 @@ class Workbench {
         }
         paws.trail(input,dj,dt);
         paws.liftKeyboard(striking,called);
-        return striking;
+        if(called || occupied || drag || engaged() || reply.response!=Gesture::None || trip.away())
+            arcade.release();
+        arcade.tick(!striking && paws.floored());
+        return striking || arcade.busy();
     }
     // A response waits for the paws, and a call or its end cancels one not begun.
     void advanceReply(bool called,bool anchored,bool striking) {
@@ -291,6 +295,7 @@ class Workbench {
     Point interest(bool busyPaws,bool occupied,double& side) const {
         Point to=idle.gaze();
         if(busyPaws) {
+            if(arcade.busy()) return arcade.gaze(side);
             to={eyeX.x,.84};
             for(int i=0;i<2;i++) {
                 auto hit=paws.stroke(i,input,dj);
@@ -440,6 +445,7 @@ class Workbench {
         if(!shiftTick) {
             act(scene);
             paws.carry(scene,input,dj);
+            arcade.pose(scene);
         }
         return scene;
     }
@@ -475,6 +481,7 @@ public:
         tail=TailLife{};
         auto board=input.board;
         input={};input.board=board;carry=0;
+        arcade={};
         dj.reset();music=false;swapTick=0;
         if(shiftTick) seat(incoming);
         greetTick=0;greeted=false;voice=CatCall::None;
@@ -546,7 +553,7 @@ public:
         return (action==Behavior::None || action==Behavior::Breath || brain.napping()) && !withdrawing && !drag && !engaged() &&
                reply.response==Gesture::None && !reply.pendingTicks && !followTicks &&
                !trip.away() && !approaching() && signals.focus()<.01 &&
-               !paws.keying() && paws.floored() &&
+               !arcade.busy() && !paws.keying() && paws.floored() &&
                !(swapTick%swapTicks) && dj.still() && !input.busy() && input.perk()<.01 &&
                still(look) && still(lookY) && pupil.still() && std::abs(rock.x)<.01;
     }
@@ -624,7 +631,7 @@ public:
         clearIntent();
     }
     void suppressTyping() {input.suppressTyping();}
-    void cancelPending() {input.cancel();input.takeSound();}
+    void cancelPending() {arcade.release();input.cancel();input.takeSound();}
     void clearIntent() {suppressTyping();cancelPending();}
     bool listening() const {
         return live && !cleared() && !engaged() && reply.response==Gesture::None && !reply.pendingTicks &&
@@ -641,6 +648,15 @@ private:
         return false;
     }
 public:
+    void gamepad(const PadState& state) {
+        if(!live || music || swapTick || drag || engaged() || reply.response!=Gesture::None ||
+           reply.pendingTicks || (!visiting && (trip.away() || approaching()))) return;
+        if(state.active() && !arcade.busy()) {
+            if(!activity(false)) return;
+            input.cancel();
+        }
+        arcade.sample(state);
+    }
     void tap(KeyCue cue={}) {
         if(!listening() || !activity(false)) return;
         // Never retain a named landing across a long sleep/wake sequence.
