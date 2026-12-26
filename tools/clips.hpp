@@ -165,8 +165,9 @@ inline Clip recordDesk(const std::string& name) {
         run(110);
         return clip;
     }
-    // Keys over the whole board and a mouse that goes round its whole run.
-    if(name=="livekeys" || name=="livemouse") {
+    // Keys over the whole board and a mouse that goes round its whole run,
+    // then both at once.
+    if(name=="livekeys" || name=="livemouse" || name=="liveboth") {
         skip(60);
         for(int i=0;i<480;i++) {
             if(name=="livekeys" && i%24==0) {
@@ -175,9 +176,41 @@ inline Clip recordDesk(const std::string& name) {
                 const int k=i/24,r=rows[k%8],n=int(board.row(r).size());
                 cat.tap({{r,k%2?n-1-k%3:k%3},L"x"});
             }
-            if(name=="livemouse")
+            if(name=="liveboth" && i%20==0) {
+                constexpr unsigned scans[]={17,30,31,32,1,57,16,42,19,29,3,48};
+                cat.tap(cat.board().find(scans[i/20%12],false));
+            }
+            if(name!="livekeys")
                 cat.mouse({int(std::lround(70*std::sin(i/60.*4))),int(std::lround(50*std::cos(i/60.*3)))});
             run(1);
+        }
+        return clip;
+    }
+    // Both sticks round their run, then one stick with the face buttons.
+    if(name=="livepad") {
+        skip(60);
+        for(int i=0;i<480;i++) {
+            paw::npr::PadState pad;
+            const float a=i/14.f;
+            pad.stick[0]={std::sin(a),0,std::cos(a)};
+            if(i<240) pad.stick[1]={std::cos(a),0,std::sin(a)};
+            else pad.button[i/60%4]=1;
+            cat.gamepad(pad);
+            run(1);
+        }
+        return clip;
+    }
+    // The console through a song long enough for every control.
+    if(name=="livemusic") {
+        cat.setMusic(true);
+        for(int i=0;i<1200;i++) {
+            const double beat=i/30.;
+            paw::Music m;
+            m.playing=true;m.confidence=1;m.period=.5;m.phase=beat-std::floor(beat);
+            m.level=.7f+.3f*float(std::sin(beat*.2));
+            m.bass=.6f+.4f*float(std::sin(beat*.13));m.treble=1.2f-m.bass;m.mid=.5f;
+            cat.hear(m);
+            if(i<240) skip(1); else run(1);
         }
         return clip;
     }

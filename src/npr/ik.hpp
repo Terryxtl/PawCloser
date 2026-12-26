@@ -233,7 +233,7 @@ private:
         float width=std::sqrt(std::max(0.f,reach*reach-dy*dy));
         // Only the workbench route plans staggered, yawed contacts.
         // Its inside foot can approach the midline during a turn.
-        sole.x=side*std::clamp(side*sole.x,18.f-24*tuck-control.inward-18*control.groom*raised,side*origin.x+std::min(60+32*raised,width));
+        sole.x=side*std::clamp(side*sole.x,18.f-24*tuck-control.inward-18*control.groom*raised,side*origin.x+std::min(60+32*raised+control.outward,width));
         float dx=sole.x-origin.x;
         float depth=std::sqrt(std::max(0.f,width*width-dx*dx));
         // Forepaws have less backward travel as the chest comes down.
@@ -262,6 +262,8 @@ private:
         float open=.07f*(1-std::max(tuck,.55f*p.drive))+.12f*tuck;
         Vec pole{side*open,0,-1};
         pole=blend(pole,{side*.95f,0,-.12f},std::max(.70f*seated*(1-tuck),spine.slouch));
+        // Out to the side it would bow the whole arm.
+        pole=blend(pole,{side*.1f,-.3f,-1},control.tucked);
         // Keep the elbow below a raised wrist as it passes shoulder height,
         // and behind the ledge that the paw holds on to.
         Vec elbow=blend({side*.52f,-1,-.12f},control.elbow,control.groom);

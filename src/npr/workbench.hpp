@@ -213,13 +213,15 @@ class Workbench {
         bool strokes=paws.keying();
         if(live || input.striking()) {
             if(called || reply.response!=Gesture::None || trip.away()) input.cancel();
-            input.tick(live && !cleared() && !occupied && !engaged() && !strokes && paws.mousePhase==0,live && paws.liveGrip && paws.mousePhase==1);
+            input.tick(live && !cleared() && !occupied && !engaged() && !strokes,live && paws.liveGrip && paws.mousePhase==1,paws.mousePhase==0);
         }
         dj.tick(music && swapTick==swapTicks && !occupied && !drag && !engaged() && !called &&
                 reply.response==Gesture::None && !trip.away() && paws.mousePhase==0);
         bool striking=strokes || input.striking() || dj.busy();
-        if(!trip.away() && !striking) {
-            bool free=!occupied && !cleared() && !drag && !engaged() && reply.response==Gesture::None && !called;
+        if(!trip.away()) {
+            // The other paw may go on striking keys meanwhile.
+            const bool idle=!strokes && !dj.busy() && input.age[Bench::mouseHand]==DeskInput::length;
+            bool free=idle && !occupied && !cleared() && !drag && !engaged() && reply.response==Gesture::None && !called;
             paws.reachMouse(free,live?input.wantsMouse():demo==Demo::Mouse,live,input,time,dt);
         }
         paws.trail(input,dj,dt);

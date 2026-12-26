@@ -121,7 +121,8 @@ public:
             }
             if(m.usButtonFlags&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))
                 change.wheel=static_cast<SHORT>(m.usButtonData);
-            if(change.down || change.wheel) check.cancel();
+            // A click may move the focus into a password field.
+            if(change.down) check.cancel();
             desk.mouse(change);
             if(change.up&1u) check.prepare();
         }

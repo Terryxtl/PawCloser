@@ -5,6 +5,7 @@
 - [3D workbench](modules/npr-motion.md#workbench-contacts) — world anchors, prop heights, return turns, scheduling and the replay.
 - [Visit to the taskbar](modules/taskbar-visit.md) — jumps, climb and peek, desk and cat layers, picture margins, offset timing, route retuning.
 - [Soft trunk and resting poses](modules/npr-motion.md#soft-trunk-and-resting-poses) — spine map, settled seated height, curl and roll, floor contact, gait sway and the shared shader.
+- [Keyboard and mouse at once](modules/npr-motion.md#both-hands) — which paw takes which key, shared weight and limits.
 - [Mouse](modules/npr-motion.md#mouse) — side of the desk, holding paw, elbow bend, slide range, shell limits and the jump past it.
 - [Tail life](modules/npr-motion.md#tail-life) — swing plane when seated and walking, down/up/wrapped carriages, twitches and the shared random stream.
 - [Limb clearance and grooming](modules/npr-motion.md#limb-clearance-and-grooming) — passing legs, raised paws, tongue contact, chest-led turns and clipping checks.

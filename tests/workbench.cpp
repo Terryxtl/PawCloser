@@ -155,13 +155,16 @@ static void drags(const Stage& stage) {
 // A far key or a far mouse brings the body along. The foreleg keeps its length
 // and the shoulder is not drawn after the paw.
 struct Reaching {
-    float longest=0,drawn=0,straight=1000;
+    float longest=0,drawn=0,straight=1000,bow=0;
     // The arm as it shows runs from the shoulder to the wrist.
     void add(const Scene& s,int paw) {
         const LegIK arm(s.pose,paw);
         longest=std::max(longest,distance(arm.wrist,arm.cap));
         drawn=std::max(drawn,arm.slid);
         const Vec line=arm.wrist-arm.root,elbow=arm.bend-arm.root;
+        // Seen from the front, how far the elbow stands out to the side.
+        const float across=std::sqrt(line.x*line.x+line.y*line.y);
+        bow=std::max(bow,std::abs(elbow.y*line.x-elbow.x*line.y)/across);
         straight=std::min(straight,distance(elbow,line*(dot(elbow,line)/dot(line,line))));
     }
 };
@@ -220,9 +223,49 @@ static void armLength(const Stage& stage) {
             if(s.grip==1) mouse.add(s,Bench::mouseHand);
         }
     }
+    // One paw takes every key on its side while the other moves the mouse to
+    // the corners of its run.
+    Reaching beside,held;
+    for(int b=0;b<9;b+=4) for(int corner=0;corner<4;corner++) {
+        const auto& board=paw::Board::of(paw::Standard(b/3),paw::BoardSize(b%3));
+        Workbench desk;
+        desk.setLive(true);
+        desk.setBoard(board);
+        const int dx=corner%2?60:-60,dy=corner/2?60:-60;
+        desk.mouse({dx,dy,1});
+        Surface skin;
+        for(int i=0;i<150;i++) desk.advance(1./120);
+        for(int r=0;r<paw::Board::rowCount;r++) for(int c=0;c<int(board.row(r).size());c++) {
+            if(board.cap({r,c}).x<=0) continue;
+            desk.tap({{r,c},L"x"});
+            bool landed=false;
+            for(int f=0;f<48;f++) {
+                desk.mouse({dx,dy});
+                const auto s=desk.advance(1./120);
+                for(int i=0;i<4;i++) check(!LegIK(s.pose,i).limited,"both hands took a leg to its limit");
+                check(s.grip==1,"a key let the mouse go");
+                held.add(s,Bench::mouseHand);
+                if(!b && c%3==0 && f%6==0) {
+                    deform(stage.cat,s.pose,skin);
+                    props(s,skin);
+                    armClearance(stage.cat,skin);
+                }
+                if(s.bench.press[1].drop<=0) continue;
+                beside.add(s,1);
+                landed=true;
+            }
+            check(landed,"a key was not struck beside the mouse");
+        }
+    }
+    std::printf("both: keys longest %.1f, drawn %.1f, elbow %.1f, bow %.1f; mouse longest %.1f, drawn %.1f, elbow %.1f, bow %.1f\n",
+                beside.longest,beside.drawn,beside.straight,beside.bow,held.longest,held.drawn,held.straight,held.bow);
+    check(held.bow<12 && mouse.bow<12,"the arm at the mouse bows outwards");
+    check(keys.bow<20,"the arms at the keys bow outwards");
+    check(beside.longest<145 && held.longest<145 && beside.drawn<3 && held.drawn<3 &&
+          beside.straight>11 && held.straight>11,"both hands stretched a foreleg");
     std::printf("arm length: %d keys, longest %.1f, shoulder drawn %.1f, elbow %.1f off the line; "
-                "mouse longest %.1f, drawn %.1f, elbow %.1f\n",
-                struck,keys.longest,keys.drawn,keys.straight,mouse.longest,mouse.drawn,mouse.straight);
+                "bow %.1f; mouse longest %.1f, drawn %.1f, elbow %.1f\n",
+                struck,keys.longest,keys.drawn,keys.straight,keys.bow,mouse.longest,mouse.drawn,mouse.straight);
     check(keys.longest<145 && mouse.longest<145,"a foreleg stretched to its key or the mouse");
     check(keys.drawn<3 && mouse.drawn<3,"a shoulder was drawn after the paw");
     check(keys.straight>11 && mouse.straight>11,"a working arm locked straight");
@@ -320,6 +363,12 @@ static void exits() {
         run(2400,[&](Workbench& cat,int i) {
             if((i/gap)%2) rub(cat,i);
             else if(i%gap==0) press(cat,Far,i/gap);
+        });
+    // Both at once, and either one coming and going.
+    for(int every:{40,70,90,130}) for(Typist who:{Private,Far}) for(int gap:{0,300,430})
+        run(2400,[&](Workbench& cat,int i) {
+            if(!gap || i/gap%2) rub(cat,i);
+            if(i%every==0) press(cat,who,i/every);
         });
     std::printf("leaving the desk work: chest %.0f, head %.0f units/s2 at most\n",chest,head);
     check(chest<10500,"the chest jolted on the way out of typing or the mouse");

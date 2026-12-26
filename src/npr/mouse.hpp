@@ -52,7 +52,7 @@ struct MouseShape {
         paw.anchorYaw+=b.mouseYaw*follow;
         paw.pitch+=.30f*follow;
         for(int j=0;j<4;j++) paw.toe[j].curl+=(j<2?.12f:.40f*press-.28f)*follow;
-        paw.slack=follow;
+        paw.slack=paw.tucked=follow;
         paw.support=contact(b).y*follow;
     }
 private:

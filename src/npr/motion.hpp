@@ -28,7 +28,9 @@ struct PawControl {
     float support=0; // Height of the current contact surface.
     float travel=0;  // Clearance needed over neighbouring keys.
     float inward=0;  // Allow one forepaw to reach a central key.
-    float slack=0; // Fore only: drop the shoulder so that a seated reach bends at the elbow.
+    float outward=0; // Fore only: spread wider while both arms work far apart.
+    float slack=0;  // Fore only: drop the shoulder of a seated reach, out of view of the face.
+    float tucked=0; // Fore only: the elbow of a sideways reach points back, not out.
     float hock=0; // Hind only: angle between the femur and metatarsus.
     float swivel=0; // Turns the elbow or stifle about the line from the socket to the paw.
     std::array<ToeControl,4> toe{};

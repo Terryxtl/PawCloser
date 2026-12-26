@@ -128,9 +128,20 @@ While held, the mouse slides 9 units away from the keyboard but only 5 towards i
 
 `tests/workbench.cpp` · armLength, rhythm, exits, face and drags cover it (CTest `reach_arms`, `reach_typing`, `reach_exits`, `reach_face_0`–`5`); `inspect sheet livekeys|livemouse` shows it. Test more rhythms than the fastest: the jolt showed between 2.4 and 3.1 keys a second and not at 8. Behaviour leaves that play with the keys (`KeyPlay`, `MousePlay`) pose the paws themselves and were not measured.
 
-`PawControl::slack` lowers the shoulder slide of the mouse arm. At 32 units it looks bow-legged, 17 is in use. A large `balance` pushes the hips the other way and takes the far hind leg to its limit, so `hipShift` compensates.
+`PawControl::tucked` points the elbow of the mouse arm back, and of the key arm while both work. The seated pole points it sideways, which bows a wide reach like a hoop; the owner rejected that look. `armLength` limits the bow seen from the front. `PawControl::slack` still lowers that shoulder by 17: without it the shoulder covers an eye from the side (`reach_face_*`). The keys and the console (.35) and the arcade sticks (.5) use only part of it: their arms are folded, and at 1 the elbows sink 30–37 units into the trunk (`inspect clear livepad,livemusic`). `tests/deck.cpp` and `tests/gamepad.cpp` limit the bow. A large `balance` pushes the hips the other way and takes the far hind leg to its limit, so `hipShift` compensates.
 
 The default jump back up lands on the side of the mouse. `Visit::slant` brings the cat in from further out, or its head rises through the mouse (`workbench` · "mouse penetration"). Below 0.3 it touches.
+
+### Both hands
+
+- Status: verified on Windows x64 LLVM-MinGW Release, uncommitted changes over `f81085b`, 74/75 CTest. `cats_win` · "lit cap" also fails on plain `f81085b`: caps no longer light up, but the test still expects it.
+- Evidence: `src/desk_input.hpp` · DeskInput::tick, recalled, crossing, `src/npr/workbench.hpp` · operate, `src/npr/desk_paws.hpp` · trail, carry, `tests/desk_input.cpp` · together, `tests/workbench.cpp` · armLength, exits; `inspect sheet liveboth`
+
+While the mouse is in use, paw 0 keeps it and paw 1 strikes anonymous taps and every named key with x > `crossing` (the user's left half, WASD and Space). A named key on the other half recalls paw 0: it finishes its clicks, lets go, strikes, and returns if a button is held or the mouse moves again. Paw 1 cannot cross there, because `LegIK::fore` stops it near the midline.
+
+- Input of one device never clears the other. While typing, small movement counts only past `deliberate`, so a shaken desk does not call the paw. A click still cancels an unfinished password check, since it may move the focus. The wheel does not.
+- With both paws apart, `both` takes half of the mouse lean and its sway back, `outward` widens the forelegs, and `trail` adds reach for the lean. The attack of `over` must slow down from 60 to 35 with the mouse, or the chest jolts at 13000–15000 units/s².
+- Every paw in the air drops with the chest, paw 0 on its way to the mouse too, or `LegIK` limits it.
 
 ## Workbench contacts
 

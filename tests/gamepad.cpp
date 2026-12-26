@@ -11,7 +11,13 @@ using namespace paw::npr;
 static void check(bool ok,const char* reason) {
     if(!ok) {std::fprintf(stderr,"%s\n",reason);std::exit(1);}
 }
+// Seen from the front, how far the elbow stands out to the side of its arm.
+static float bow(const LegIK& arm) {
+    const Vec line=arm.wrist-arm.root,elbow=arm.bend-arm.root;
+    return std::abs(elbow.y*line.x-elbow.x*line.y)/std::sqrt(line.x*line.x+line.y*line.y);
+}
 int main() {
+    float widest=0;
     PadState pad;
     pad.stick[0]=PadState::axis(3000,4000,8000);
     check(!pad.active(),"stick drift");
@@ -56,8 +62,11 @@ int main() {
         for(int i=0;i<2;i++) {
             auto gap=LegIK(s.pose,i).sole-s.arcade.ball(i)-Vec{0,10,0};
             check(dot(gap,gap)<.01,"moving contact");
+            widest=std::max(widest,bow(LegIK(s.pose,i)));
         }
     }
+    std::printf("sticks: bow %.1f\n",widest);
+    check(widest<26,"the arms bow outwards");
     pad.stick[0]={1,0,0};
     pad.stick[1]={-1,0,0};
     for(float& b:pad.button) b=1;

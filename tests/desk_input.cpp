@@ -16,12 +16,12 @@ static Workbench idleDesk() {
     for(int i=0;i<100;i++) cat.advance(dt);
     return cat;
 }
-static void contacts(const Scene& s) {
+static void contacts(const Scene& s,bool generic=true) {
     for(int i=0;i<2;i++) {
         LegIK leg(s.pose,i);
         check(!leg.limited,"unreachable paw");
         auto press=s.bench.press[i];
-        if(press.drop>0) {
+        if(press.drop>0 && generic) {
             auto landing=DeskInput::pads[i];
             check(press.key.row==landing.row && press.key.col==landing.col,"non-generic key");
             Vec d=leg.sole-(Bench::key(landing)-Vec{0,press.drop,0});
@@ -202,15 +202,18 @@ static void interruptions() {
     for(int at:{1,50,100}) {
         auto cat=idleDesk();
         cat.mouse({40,20});
-        bool gripped=false,released=false;
-        for(int i=0;i<400;i++) {
+        bool gripped=false,struck=false,released=false;
+        for(int i=0;i<600;i++) {
             if(i==at) cat.tap();
             auto s=cat.advance(dt);
             contacts(s);
             gripped|=s.grip==1;
-            if(s.bench.press[0].drop>0) released=gripped && s.grip==0;
+            struck|=s.bench.press[1].drop>0;
+            check(s.bench.press[0].drop==0,"the paw of the mouse struck a key");
+            if(gripped && !released) released=s.grip<1;
+            if(released) check(i>300,"a key took the paw off the mouse");
         }
-        check(released,"interrupted mouse reach");
+        check(gripped && struck && released,"interrupted mouse reach");
     }
     auto cat=idleDesk();
     cat.tap();
@@ -221,11 +224,75 @@ static void interruptions() {
         check(cat.takeSound()==DeskSound::Silent,"sound after disable");
     }
 }
+// Both hands of the user are at work, so both paws are.
+static void together() {
+    // A button held down and the mouse moved while keys come in.
+    for(bool named:{false,true}) {
+        auto cat=idleDesk();
+        cat.mouse({0,0,1});
+        for(int i=0;i<140;i++) cat.advance(dt);
+        cat.takeSound();
+        int taps=0,clicks=0,landings=0;
+        bool down=false;
+        float low=0,high=0;
+        for(int i=0;i<960;i++) {
+            if(i%80==0) cat.tap(named?compactKey(17+(i/80)%3,false):KeyCue{});
+            if(i%160==40) {cat.mouse({0,0,0,1});cat.mouse({0,0,1});}
+            cat.mouse({i%240<120?-20:20,0});
+            auto s=cat.advance(dt);
+            contacts(s,!named);
+            check(s.grip==1,"a key interrupted the mouse");
+            check(s.bench.press[0].drop==0,"the paw of the mouse struck a key");
+            low=std::min(low,s.bench.mouse.x-Bench::mouseRest.x);
+            high=std::max(high,s.bench.mouse.x-Bench::mouseRest.x);
+            const bool pressed=s.bench.press[1].drop>0;
+            landings+=pressed && !down;
+            down=pressed;
+            auto sound=cat.takeSound();
+            taps+=sound==DeskSound::Tap;
+            clicks+=sound==DeskSound::Click;
+        }
+        check(landings==12 && taps==12 && clicks==6,"lost a key or a click");
+        check(low<-8 && high>4,"the mouse stood still during typing");
+    }
+    // A hand on the mouse is noticed in the middle of typing, a shaken desk is not.
+    for(int step:{0,10}) {
+        auto cat=idleDesk();
+        int grips=0;
+        for(int i=0;i<720;i++) {
+            if(i%8==0) cat.tap();
+            cat.mouse({step?step:i%16==0,0});
+            grips+=cat.advance(dt).grip==1;
+        }
+        check(step?grips>400:!grips,"movement during typing");
+    }
+    // A key next to the mouse takes the paw off it, which then goes back to a
+    // held button. A click in hand comes first.
+    auto cat=idleDesk();
+    cat.mouse({0,0,1});
+    for(int i=0;i<140;i++) cat.advance(dt);
+    cat.takeSound();
+    cat.mouse({0,0,2});
+    cat.tap(compactKey(25,false));
+    int clicks=0,taps=0;
+    bool pressed=false,back=false;
+    for(int i=0;i<600;i++) {
+        auto s=cat.advance(dt);
+        contacts(s,false);
+        auto sound=cat.takeSound();
+        if(sound==DeskSound::Click) {check(!taps,"click after the key");++clicks;}
+        taps+=sound==DeskSound::Tap;
+        if(s.bench.press[0].drop>0) {check(s.grip==0,"struck with the mouse in hand");pressed=true;}
+        back=pressed && s.grip==1;
+    }
+    check(clicks==1 && taps==1 && back,"a far key lost the mouse");
+}
 int main() {
     for(int hz:{30,60,120,144,165,240}) typing(hz);
     namedKeys();
     pointer();
     edges();
     interruptions();
+    together();
     std::puts("6 rates, 5 buttons, wheel, saturation, contacts and interruption checks passed");
 }

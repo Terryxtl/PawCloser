@@ -20,10 +20,17 @@ class DeskInput {
     unsigned held=0;
     int clicks=0,debounce=0;
     int wheel=0;
+    double drift=0; // recent movement during keystrokes, in counts
     double dx=0,dy=0;
     Point target{};
     Spring horizontal,depth,pressure,ear;
     DeskSound sound=DeskSound::Silent;
+    bool pointing() const {return mouseTicks || held || clicks || wheel;}
+    // A named key on the mouse side that the free paw cannot take over. The
+    // mouse finishes its clicks before it is let go for one.
+    bool recalled() const {
+        return pending && targetKey.legend && board->cap(targetKey.key).x<=crossing && !clicks && !wheel;
+    }
 public:
     const Board* board=&Board::compact();
     // In private mode the real key cannot influence the landing.
@@ -31,29 +38,32 @@ public:
     static constexpr int length=64;
     // How far the mouse slides away from the keyboard and towards it.
     static constexpr double slideOut=9,slideIn=5;
+    // Counts of movement during keystrokes that tell a hand from a shaken desk.
+    static constexpr double deliberate=24;
+    // While one paw holds the mouse, the other takes the keys down to here.
+    static constexpr float crossing=0;
     int age[2]={length,length};
     bool striking() const {return age[0]<length || age[1]<length;}
-    bool busy() const {return pending || striking() || wantsMouse();}
-    bool wantsMouse() const {return !pending && (mouseTicks || held || clicks || wheel);}
+    bool busy() const {return pending || striking() || pointing();}
+    bool wantsMouse() const {return pointing() && !recalled();}
     KeyCue cue(int i) const {return stroke[i];}
     void tap(KeyCue cue={}) {
         targetKey=cue;
         pending=true;
         cueTicks=22;
-        mouseTicks=0;
-        held=0;
-        clicks=0;
-        wheel=0;
-        dx=dy=0;
+        // Both hands are at the keyboard. A held button brings the paw back.
+        if(recalled()) mouseTicks=0;
     }
     void mouse(MouseChange m) {
         held=(held|m.down)&~m.up;
         if(!m.dx && !m.dy && !m.down && !m.wheel) return;
-        // Incidental movement cannot steal a waiting strike.
-        if(!m.down && !m.wheel && (pending || cooldown)) return;
+        // Typing may shake the mouse. That does not call a paw to it.
+        if(!m.down && !m.wheel && !pointing() && (pending || cooldown)) {
+            drift+=std::abs(double(m.dx))+std::abs(double(m.dy));
+            if(drift<deliberate) return;
+        }
+        drift=0;
         if(m.down || m.wheel) {
-            pending=false;
-            targetKey={};
             for(unsigned bits=m.down;bits;bits&=bits-1)
                 clicks=std::min(4,clicks+1);
             if(m.wheel) wheel=m.wheel>0?1:-1;
@@ -80,23 +90,27 @@ public:
         held=0;
         clicks=0;
         wheel=mouseTicks=cueTicks=0;
-        dx=dy=0;
+        dx=dy=drift=0;
         debounce=0;
     }
-    void tick(bool ready,bool gripping) {
+    // `spare` says that the paw of the mouse is back and may strike too.
+    void tick(bool ready,bool gripping,bool spare) {
         if(cooldown) --cooldown;
+        drift=std::max(0.,drift-1);
         for(int i=0;i<2;i++) {
             if(age[i]==length) continue;
             if(++age[i]==29 && audible[i]) sound=DeskSound::Tap;
             if(age[i]==length) stroke[i]={};
         }
         if(ready && pending && !cooldown) {
-            int hand=targetKey.legend?int(board->cap(targetKey.key).x>0):next;
+            const bool oneHanded=pointing() || !spare;
+            int hand=targetKey.legend?int(board->cap(targetKey.key).x>(oneHanded?crossing:0)):
+                     oneHanded?1:next;
             // Adjacent central keys must not bring both paws together.
             auto other=stroke[1-hand];
             bool crowded=targetKey.legend && other.legend &&
                          std::abs(board->cap(targetKey.key).x-board->cap(other.key).x)<36;
-            if(age[hand]==length && !crowded) {
+            if(age[hand]==length && !crowded && (hand || spare)) {
                 age[hand]=0;
                 stroke[hand]=targetKey;
                 targetKey={};

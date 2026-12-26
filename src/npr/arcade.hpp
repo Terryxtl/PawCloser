@@ -136,6 +136,7 @@ public:
             paw.y=height;
             p.articulation[i].support=cap.y*reach;
             p.articulation[i].inward=36*reach;
+            p.articulation[i].tucked=.5f*reach;
             for(auto& toe:p.articulation[i].toe) toe.curl+=.22f*reach;
             p.nod-=.008f*desk.offset[i].y*reach;
         }

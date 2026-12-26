@@ -20,6 +20,11 @@ static Music song(double seconds,double bpm) {
     m.bass=.5f+.5f*float(std::sin(beat*.13));m.treble=1-m.bass;m.mid=.5f;
     return m;
 }
+// Seen from the front, how far the elbow stands out to the side of its arm.
+static float bow(const LegIK& arm) {
+    const Vec line=arm.wrist-arm.root,elbow=arm.bend-arm.root;
+    return std::abs(elbow.y*line.x-elbow.x*line.y)/std::sqrt(line.x*line.x+line.y*line.y);
+}
 static bool swapped(const Scene& s) {return s.deck.swap==1;}
 // Every contact is exact, every stroke lands on a beat, and whatever the paw
 // holds moves with it.
@@ -34,6 +39,7 @@ static void contacts(const Mesh& mesh,int who,double bpm) {
     Scene last=desk.advance(0);
     int seen[2][5]{};
     double worst=0;
+    float widest=0;
     int strikes=0;
     for(tick=1;tick<=240*40;tick++) {
         double now=tick/240.;
@@ -55,6 +61,7 @@ static void contacts(const Mesh& mesh,int who,double bpm) {
             double t=h.t-1./240;
             if(h.act==DeckPlayer::Act::None || t<1e-6 || h.t>h.hold) continue;
             seen[i][int(h.act)]=1;
+            widest=std::max(widest,bow(leg));
             auto o=desk.player().touch(i);
             if(h.act==DeckPlayer::Act::Pad) {
                 Vec pad=Console::pad(h.pad);
@@ -94,7 +101,8 @@ static void contacts(const Mesh& mesh,int who,double bpm) {
         }
     }
     for(int act=1;act<5;act++) check(seen[0][act] || seen[1][act],"never used a control",act);
-    std::printf("cat %d %.0f BPM: %d strikes, worst %.1f ms\n",who,bpm,strikes,worst*1000);
+    std::printf("cat %d %.0f BPM: %d strikes, worst %.1f ms, bow %.1f\n",who,bpm,strikes,worst*1000,widest);
+    check(widest<24,"the arms bow outwards",widest);
     check(strikes>10 && worst<.030,"off the beat",strikes,worst*1000);
 }
 static void modes() {
