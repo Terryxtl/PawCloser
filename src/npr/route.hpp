@@ -2,6 +2,8 @@
 #include "../desk_input.hpp"
 #include "ik.hpp"
 #include "deck.hpp"
+#include "gait_adaptation.hpp"
+#include "motion_variation.hpp"
 
 namespace paw::npr {
 inline Vec turn(Vec p,float yaw) {
@@ -61,6 +63,10 @@ struct Scene {
     Point pointer{};
     float depart=0,close=0,grip=0,heart=0,margin=0;
     bool perched=false; // behind the taskbar on a visit
+    float speed=1; // of the walk, relative to the tuxedo
+    MotionVariation variation;
+    // How much of the drawn sway of a walk this one has.
+    float sway() const {return GaitAdaptation(speed).sway*variation.sway(clock);}
 };
 
 // The route knots describe the spine. The paws use a separate four-beat clock.
@@ -146,10 +152,31 @@ protected: // The shift change walks its own line with the same gait.
         float support(int landing) const {return landing+lift+.5f*(duration-1);}
     };
     // Aim at the midpoint of the next support interval except at rest.
-    static Print footprint(int i,int landing,bool returning) {
-        float t=landing==0 || landing==count?float(landing):Step(i).support(landing);
-        auto root=track(t,returning);
-        return {root.world(stance(i,landing,returning)),root.heading};
+    // The landings between follow the speed of the cat and the bend.
+    static Print footprint(int i,int landing,bool returning,float speed=1) {
+        const auto& root=under(i,landing,returning).root;
+        Vec foot=stance(i,landing,returning);
+        if(landing && landing<count) foot.z+=adapted(i,landing,returning,speed).reach;
+        return {root.world(foot),root.heading};
+    }
+    // The stride that ends at a landing.
+    static GaitAdaptation adapted(int i,int landing,bool returning,float speed) {
+        return {speed,under(i,landing,returning).turn,i%2?1.f:-1.f,i<2};
+    }
+    // The spine under a landing and the bend of the stride to it. Neither
+    // depends on the cat, and a walk asks for them all the time.
+    struct Landing { Placement root; float turn=0; };
+    static const Landing& under(int i,int landing,bool returning) {
+        using Table=std::array<std::array<std::array<Landing,count+1>,4>,2>;
+        static const Table table=[] {
+            Table made{};
+            for(int way=0;way<2;way++) for(int paw=0;paw<4;paw++) for(int k=0;k<=count;k++) {
+                const float t=k==0 || k==count?float(k):Step(paw).support(k);
+                made[way][paw][k]={track(t,way),track(float(k),way).heading-track(float(k-1),way).heading};
+            }
+            return made;
+        }();
+        return table[returning][i][landing];
     }
     static float lookAhead(float s,bool returning) {
         return .68f*(track(s+.38f,returning).heading-track(s,returning).heading)*ease(s*3);
@@ -184,22 +211,25 @@ protected: // The shift change walks its own line with the same gait.
     }
     // A walk in one place. Every wave follows the footfalls of the stride: the
     // left paws swing in the first half, hind before fore, then the right ones.
-    static void carryWeight(Posture& p,float s,float strength) {
-        auto wave=[&](float peak,float beats=1) {return strength*std::cos(2*pi*beats*(s-peak));};
+    // `sway` scales all but what the reach of the forelegs rests on: the rise
+    // of the shoulders, the lean and the twist.
+    static void carryWeight(Posture& p,float s,float strength,float sway=1) {
+        auto wave=[&](float peak,float beats=1) {return sway*strength*std::cos(2*pi*beats*(s-peak));};
+        auto carried=[&](float peak,float beats=1) {return strength*std::cos(2*pi*beats*(s-peak));};
         // Each girdle vaults over its supporting leg, shoulders after hips,
         // and shifts across to it.
         float rise=wave(.355f,2);
-        p.shoulder+=.034f*rise;
+        p.shoulder+=.034f*carried(.355f,2); // as drawn, unlike `rise` below
         p.hip+=.038f*wave(.155f,2);
         p.balance+=4.6f*wave(.33f);
         p.hipShift+=4.6f*wave(.33f)+5.4f*wave(.14f);
-        p.lean+=2.2f*wave(.23f,2);
+        p.lean+=2.2f*carried(.23f,2);
         p.squash+=.014f*wave(.40f,2);
         // The back curves towards the hind paw that lands ahead, and the
         // shoulders turn with the foreleg that reaches.
         float reach=wave(.60f);
         p.bend-=.32f*wave(.29f);
-        p.twist+=.105f*reach;
+        p.twist+=.105f*carried(.60f);
         // The neck gives, so the head rides level and drifts far less than
         // the chest. It dips a little after each forepaw lands.
         p.neck.x-=10*reach;
@@ -315,7 +345,7 @@ public:
             auto anchor=[&](int k) {
                 if(k==0 || k==steps) {
                     bool returning=(k==steps)==toDesk;
-                    auto pad=footprint(i,returning?count-node:node,returning);
+                    auto pad=footprint(i,returning?count-node:node,returning,scene.speed);
                     if(!node && !returning) pad.yaw-=2*pi;
                     return pad;
                 }
@@ -334,7 +364,7 @@ public:
         // Both ends of the route come to rest. The turns between them join a walk.
         float moving=homecoming?(s<1?stroll:0.f):node==0 || node==count?0.f:1.f;
         float strength=.55f+(moving-.55f)*(1-ease(std::min(s,steps-s)/.8f));
-        carryWeight(p,s,strength);
+        carryWeight(p,s,strength,scene.sway());
     }
     // The last quarter turn at the desk runs into the seat. The forepaws land
     // first and carry the chest round, the hind paws step straight to where a
@@ -403,7 +433,7 @@ public:
         }
         // Carry the weight of the walk into the first steps, then rock back
         // over the haunches and nod as they meet the floor.
-        carryWeight(p,t/.62f,stroll*ease((seating.sinkFrom+.1f-t)/.35f));
+        carryWeight(p,t/.62f,stroll*ease((seating.sinkFrom+.1f-t)/.35f),scene.sway());
         const float give=ease((t-seating.sinkTo+.22f)/.20f)*ease((settleTicks/240.f-t)/.28f);
         p.squash+=.045f*give;
         p.nod+=.07f*give-.05f*ease((t-seating.sinkFrom)/.25f)*ease((seating.sinkTo-t)/.3f);
@@ -495,12 +525,14 @@ public:
                 p.paw[i].y+=(i<2?21:16)*4*step*(1-step);
             } else {
                 int cycle=std::min(int(s),count-1);
-                place(scene,i,s-cycle,footprint(i,cycle,returning),
-                      footprint(i,cycle+1,returning),i<2?foreLift:hindLift);
+                const float lift=adapted(i,cycle+1,returning,scene.speed).lift*
+                                 scene.variation.lift(cycle+(returning?count:0),i);
+                place(scene,i,s-cycle,footprint(i,cycle,returning,scene.speed),
+                      footprint(i,cycle+1,returning,scene.speed),(i<2?foreLift:hindLift)*lift);
             }
         }
         if(returning) lead(p,(s-count)*strideTicks(1,true)/240);
-        if(progress>=1) carryWeight(p,s,gait(s,count,returning?stroll:0.f));
+        if(progress>=1) carryWeight(p,s,gait(s,count,returning?stroll:0.f),scene.sway());
     }
 };
 } // namespace paw::npr

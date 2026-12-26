@@ -2,7 +2,9 @@
 #include "../desk_input.hpp"
 #include "deck.hpp"
 #include "mouse.hpp"
+#include "quiet.hpp"
 #include "route.hpp"
+#include <algorithm>
 
 namespace paw::npr {
 // Key and mouse work of the two forepaws.
@@ -16,6 +18,12 @@ struct DeskPaws {
     float mousePhase=0;
     Vec mouseOffset{};
     Spring dragX,dragY; // The body trails the mouse.
+    // A seated cat takes its shoulders to a far key, so that the foreleg keeps
+    // its length. In units of arm: how far, and for each paw how much of that
+    // lies to the side.
+    Spring over,aside[2];
+    Spring toMouse; // how far the body has gone over to the mouse, 0 to 1
+    static constexpr float comfort=131; // shoulder to wrist, from the seat
 
     bool keying() const {return activeKey[0]>=0 || activeKey[1]>=0;}
     // Both paws have left the desk.
@@ -23,6 +31,7 @@ struct DeskPaws {
     void reset() {
         activeKey[0]=activeKey[1]=-1;
         keyboardLift=linger=0;mousePhase=0;reaching=false;
+        over=aside[0]=aside[1]=toMouse={};
     }
     // The demonstration phrase. `start` lets a new stroke begin.
     void type(bool start,double dt) {
@@ -49,10 +58,35 @@ struct DeskPaws {
                 Vec{6*std::sin(float(time)*4)-2,0,9*std::cos(float(time)*3)};
         }
     }
-    void trail(double dt) {
+    void trail(const DeskInput& input,const DeckPlayer& dj,double dt) {
         Vec pull=mouseOffset*mouseGrip();
         dragX.follow(pull.x,11,dt);
         dragY.follow(pull.z,11,dt);
+        quiet(dragX,pull.x);
+        quiet(dragY,pull.z);
+        // Set off with a paw and arrive before it lands. Come back slowly, so
+        // that a run of keys does not rock the body. One spring for the two
+        // paws takes the corner out of the point where one outreaches the other.
+        float far=0;
+        for(int i=0;i<2;i++) {
+            const auto hit=stroke(i,input,dj);
+            float want=0,way=0;
+            if(hit.active && !hit.deck && hit.time<.10f) {
+                want=shortfall(i,hit.point)*float(ramp(hit.time,-.17,-.02));
+                way=want*std::clamp((hit.point.x-(i?38.f:-38.f))/40,-1.f,1.f);
+            }
+            far=std::max(far,want);
+            // Sideways is slower: the paws take turns on either side.
+            aside[i].follow(way,std::abs(way)>std::abs(aside[i].x)?18:5,dt);
+            quiet(aside[i],way);
+        }
+        over.follow(far,far>over.x?60:5,dt);
+        quiet(over,far);
+        // The paw turns back the instant the mouse is wanted or not. A body
+        // cannot.
+        const float mouse=ease(mousePhase/.81f);
+        toMouse.follow(mouse,24,dt);
+        quiet(toMouse,mouse);
     }
     // Bridge short gaps in a burst. Lift faster than the first strike
     // and settle on the same floor anchors used to stand up.
@@ -71,6 +105,7 @@ struct DeskPaws {
         Vec point{};        // the surface to meet
         bool deck=false;    // a control on the console, held at this angle
         float yaw=0;
+        float time=0;       // seconds from the landing of a key
     };
     // One paw's trip to a key or a control and back, on the contact clock.
     Reach stroke(int i,const DeskInput& input,const DeckPlayer& dj) const {
@@ -88,6 +123,7 @@ struct DeskPaws {
         auto cue=input.cue(i);
         Reach r;
         r.active=true;
+        r.time=float(t);
         r.legend=cue.legend;
         auto& board=*input.board;
         r.key=j<0 && cue.legend?cue.key:board.like(j>=0?Phrase::keys[j]:DeskInput::pads[i]);
@@ -110,7 +146,72 @@ struct DeskPaws {
         }
         if(mousePhase!=0) mouseArm(scene,input,live);
     }
+    // What the body does for the paws. It has its own inertia and goes on top
+    // of every other action, on each frame: a paw lift or a mouse reach may
+    // turn round or end at any tick, and the trunk must not turn with it. It
+    // fades as the cat leaves its seat.
+    void carry(Scene& scene,const DeskInput& input,const DeckPlayer& dj,float strength=1) const {
+        const float on=strength*(1-scene.depart)*(1-ease(scene.pose.chest));
+        if(on<=0) return;
+        mouseStance(scene.pose,on);
+        stoop(scene,input,dj,on*std::clamp(1-float(toMouse.x),0.f,1.f));
+    }
 private:
+    // How much longer than comfortable the foreleg would be from the seat,
+    // from the shoulder to the wrist.
+    static float shortfall(int i,Vec cap) {
+        Posture p;
+        p.paw[i]=cap+Vec{0,12,0};
+        p.articulation[i].inward=18;
+        const LegIK arm(p,i);
+        const Vec d=arm.wrist-arm.cap;
+        return std::max(0.f,std::sqrt(dot(d,d))-comfort);
+    }
+    // Carry the weight over to the working arm so that its elbow can bend. The
+    // chest comes down to the mouse, further when it is pushed away.
+    void mouseStance(Posture& p,float on) const {
+        if(toMouse.x==0 && dragX.x==0 && dragY.x==0) return;
+        const float follow=on*float(toMouse.x);
+        const float x=on*float(dragX.x),z=on*float(dragY.x);
+        lower(p,(.112f+.0015f*float(dragY.x))*follow,[]{});
+        p.balance+=-20*follow+.55f*x;
+        p.hipShift+=-10*follow+.35f*x;
+        p.bend+=-.16f*follow+.004f*x;
+        p.twist+=-.08f*follow+.008f*x+.007f*z;
+        p.lean+=12*follow+.5f*z;
+        p.tilt+=-.05f*follow+.006f*x;
+    }
+    // Lean the chest towards the keys and let it down.
+    void stoop(Scene& scene,const DeskInput& input,const DeckPlayer& dj,float on) const {
+        const float far=on*float(over.x);
+        const float side=on*.38f*float(aside[0].x+aside[1].x);
+        if(far==0 && side==0) return;
+        auto& p=scene.pose;
+        const float down=.0068f*far;
+        lower(p,down,[&] {
+            p.lean+=1.1f*far;
+            p.balance+=side;
+            p.hipShift+=side; // the haunches stay put
+        });
+        // A paw in the air comes down with the chest, or it would not fold
+        // under the lower shoulder. Landings stay where they are.
+        for(int i=0;i<2;i++) {
+            float& y=p.paw[i].y;
+            if(y>30) y-=94*down*(1-stroke(i,input,dj).land)*ease((y-30)/20);
+        }
+    }
+    // Let the chest down by `down` and make the other moves of a reach. The
+    // head keeps its aim and goes forward with the chest, or the shoulders
+    // would come in front of the face. Down and aside it follows less than
+    // half way.
+    template<class F> static void lower(Posture& p,float down,F moves) {
+        const Vec head=HeadFrame(p).origin;
+        p.shoulder-=down;
+        p.nod-=.16f*down; // a lower chest would tip the face down
+        moves();
+        const Vec moved=HeadFrame(p).origin-head;
+        p.neck=p.neck-Vec{moved.x,moved.y,0}*.6f;
+    }
     void keyPaw(Scene& scene,int i,const Reach& hit,const Reach& other,float lift,float reach) const {
         auto& p=scene.pose;
         // Draw the free paw up to the chest while the other one works.
@@ -122,10 +223,8 @@ private:
         if(hit.active) {
             Vec cap=hit.point;
             p.articulation[i].anchorYaw+=hit.yaw;
-            if(hit.legend || hit.deck) {
-                p.articulation[i].inward=18*hit.aim;
-                p.lean=std::max(p.lean,12*hit.aim*ease((cap.z-113)/14));
-            }
+            if(hit.legend || hit.deck) p.articulation[i].inward=18*hit.aim;
+            if(hit.deck) p.lean=std::max(p.lean,12*hit.aim*ease((cap.z-113)/14));
             hand=blend(hand,cap,hit.aim);
             hand.y=air-(air-12-cap.y)*hit.land-hit.drop;
             p.articulation[i].support=cap.y*reach;
@@ -158,14 +257,6 @@ private:
         p.paw[hand]=blend(p.paw[hand],MouseShape::contact(scene.bench)+Vec{0,12,0},follow);
         p.paw[hand].y+=20*4*follow*(1-follow);
         MouseShape::hold(p.articulation[hand],scene.bench,follow,press);
-        // Carry the weight over to the working arm so that its elbow can bend.
-        const float x=float(dragX.x),z=float(dragY.x);
-        p.balance+=-20*follow+.55f*x;
-        p.hipShift+=-10*follow+.35f*x;
-        p.bend+=-.16f*follow+.004f*x;
-        p.twist+=-.22f*follow+.008f*x+.007f*z;
-        p.lean+=10*follow+.45f*z;
-        p.tilt+=-.05f*follow+.006f*x;
     }
 };
 } // namespace paw::npr

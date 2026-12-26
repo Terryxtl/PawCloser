@@ -7,11 +7,13 @@
 // and 4 for plain clay. Append @<n> to a clip for another cat.
 //   inspect clear <clip,...>                                           deepest overlap per pair
 //   inspect trace <clip>                                               per frame CSV
+//   inspect metrics <clip,...>                                         motion faults and smoothness
 //   inspect cost                                                       CPU time per frame
 // Views are degrees round the cat, or "top". Clips are listed by "inspect clips".
 #include "frame.hpp"
 #include "clearance.hpp"
 #include "clips.hpp"
+#include "../src/npr/motion_metrics.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -229,6 +231,23 @@ static int printTrace(const Stage& stage,const std::string& name) {
     }
     return 0;
 }
+static int reportMetrics(int argc,char** argv) {
+    auto names=argc>2 && std::strcmp(argv[2],"all")?split(argv[2]):library();
+    std::vector<MotionMetrics> seen(names.size());
+    parallel(names.size(),[&](size_t i) {for(auto& s:record(names[i])) seen[i].add(s);});
+    std::printf("clip,frames");
+    for(auto* fault:MotionMetrics::names) std::printf(",%s,first",fault);
+    std::puts(",slide,joint_speed,tip,trunk_rms,head_rms");
+    bool clean=true;
+    for(size_t i=0;i<names.size();i++) {
+        const auto& r=seen[i].report();
+        std::printf("%s,%d",names[i].c_str(),r.frames);
+        for(int f=0;f<MotionMetrics::count;f++) std::printf(",%d,%d",r.faults[f],r.first[f]);
+        std::printf(",%.4f,%.0f,%.1f,%.0f,%.0f\n",r.slide,r.speed,r.tip,r.trunk(),r.head());
+        clean=clean && r.clean();
+    }
+    return clean?0:1;
+}
 static int reportCost(const Stage& stage,int argc,char** argv) {
     auto names=argc>2 && std::strcmp(argv[2],"all")?split(argv[2]):split("typing,call,home,lickpaw,curl,loaf,actions");
     std::puts("clip,frames,p50_us,p95_us,p99_us,max_us");
@@ -264,7 +283,8 @@ int main(int argc,char** argv) {
     if(mode=="video" && argc>4) return writeVideo(stage,argc,argv);
     if(mode=="clear") return reportClearance(stage,argc,argv);
     if(mode=="trace" && argc>2) return printTrace(stage,argv[2]);
+    if(mode=="metrics") return reportMetrics(argc,argv);
     if(mode=="cost") return reportCost(stage,argc,argv);
-    std::fputs("inspect sheet|video|clear|trace|cost|clips ...\n",stderr);
+    std::fputs("inspect sheet|video|clear|trace|metrics|cost|clips ...\n",stderr);
     return 2;
 }

@@ -70,9 +70,12 @@ struct LegIK {
     Vec cap,root,bend,lower,wrist,sole;
     PawFrame frame;
     bool limited=false;
-    LegIK(const Posture& p,int i) {
-        if(i<2) fore(p,i);
-        else hind(p,i);
+    float slid=0; // how far a long reach drew the shoulder of a foreleg after it
+    // Without `whole` it stops once `limited` is known, and the joints beyond
+    // are not to be read.
+    LegIK(const Posture& p,int i,bool whole=true) {
+        if(i<2) fore(p,i,whole);
+        else hind(p,i,whole);
     }
 private:
     // Swing the elbow or stifle about the line between the two ends of the limb.
@@ -86,7 +89,7 @@ private:
         Vec hip{side*(54-33*ext)-sway+p.hipShift,62-5*ext+64*ext*(1-ext)+90*p.hip,-33-45*ext-.32f*p.lean};
         return Spine(p).point(hip,3);
     }
-    void hind(const Posture& p,int i) {
+    void hind(const Posture& p,int i,bool whole) {
         const float side=i%2?1.f:-1.f;
         const auto& control=p.articulation[i];
         const float tuck=control.tuck;
@@ -113,6 +116,7 @@ private:
         sole.z=std::clamp(sole.z,origin.z-trail,origin.z+depth);
         Vec error=sole+Vec{0,11,0}-p.paw[i];
         limited=dot(error,error)>.000001f;
+        if(!whole) return;
         wrist=sole+offset;
 
         // Lean of the metatarsus behind the vertical. The heel lands low, rolls
@@ -159,7 +163,7 @@ private:
         }
         bend=middle+turned(outward,axis,control.swivel)*radius;
     }
-    void fore(const Posture& p,int i) {
+    void fore(const Posture& p,int i,bool whole) {
         float side=i%2?1.f:-1.f;
         float tuck=p.articulation[i].tuck;
         float gait=std::max(tuck,p.drive);
@@ -244,11 +248,13 @@ private:
         Vec axis=delta*(1/d);
         // The sliding scapula follows long reaches before the toes lose contact.
         if(d>farLimit) {
+            slid=d-farLimit;
             root=root+axis*(d-farLimit);
             d=farLimit;
         }
         Vec error=sole+Vec{0,12,0}-paw;
         limited=dot(error,error)>.000001f;
+        if(!whole) return;
         wrist=sole+offset;
         // Fold mostly fore and aft once the paws travel under the trunk.
         // A slumped cat rests with its elbows out, clear of the belly.

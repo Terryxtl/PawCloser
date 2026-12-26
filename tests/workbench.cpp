@@ -1,7 +1,9 @@
 #include "../src/npr/stage.hpp"
 #include "../tools/reel.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
+#include <string>
 
 using namespace paw::npr;
 static void check(bool ok,const char* msg) {
@@ -148,6 +150,308 @@ static void drags(const Stage& stage) {
     }
     check(grips>500 && left<-8 && right>4,"drag went nowhere");
     check(bent>4,"working arm locked straight");
+}
+
+// A far key or a far mouse brings the body along. The foreleg keeps its length
+// and the shoulder is not drawn after the paw.
+struct Reaching {
+    float longest=0,drawn=0,straight=1000;
+    // The arm as it shows runs from the shoulder to the wrist.
+    void add(const Scene& s,int paw) {
+        const LegIK arm(s.pose,paw);
+        longest=std::max(longest,distance(arm.wrist,arm.cap));
+        drawn=std::max(drawn,arm.slid);
+        const Vec line=arm.wrist-arm.root,elbow=arm.bend-arm.root;
+        straight=std::min(straight,distance(elbow,line*(dot(elbow,line)/dot(line,line))));
+    }
+};
+static void armLength(const Stage& stage) {
+    Reaching keys,mouse;
+    int struck=0;
+    for(int cat=0;cat<breedCount;cat++) {
+        Workbench desk;
+        desk.setLive(true);
+        desk.seatNow(cat);
+        for(int i=0;i<120;i++) desk.advance(1./60);
+        const auto rest=desk.advance(0);
+        const Vec hind[2]={LegIK(rest.pose,2).sole,LegIK(rest.pose,3).sole};
+        const auto planted=[&](const Scene& s) {
+            for(int i=0;i<4;i++) check(!LegIK(s.pose,i).limited,"a reach took a leg to its limit");
+            for(int i=0;i<2;i++) same(LegIK(s.pose,i+2).sole,hind[i],"a reach slid a hind paw");
+        };
+        Surface skin;
+        for(int b=0;b<9;b++) {
+            const auto& board=paw::Board::of(paw::Standard(b/3),paw::BoardSize(b%3));
+            desk.setBoard(board);
+            for(int r=0;r<paw::Board::rowCount;r++) for(int c=0;c<int(board.row(r).size());c++) {
+                desk.tap({{r,c},L"x"});
+                const int hand=board.cap({r,c}).x>0;
+                bool landed=false;
+                for(int f=0;f<72;f++) {
+                    const auto s=desk.advance(1./120);
+                    planted(s);
+                    const auto& press=s.bench.press[hand];
+                    if(press.drop<=0 || press.key.row!=r || press.key.col!=c) continue;
+                    keys.add(s,hand);
+                    landed=true;
+                    // The head and the lowered chest, on the far row. Only the
+                    // compact board: props() looks for the pressed cap there.
+                    if(!cat && !b && r==0 && f%4==0) {
+                        deform(stage.cat,s.pose,skin);
+                        props(s,skin);
+                        armClearance(stage.cat,skin);
+                    }
+                }
+                check(landed,"a key was not struck");
+                ++struck;
+            }
+        }
+        // The mouse to every corner of its run and round it, with clicks.
+        desk.setBoard(paw::Board::compact());
+        for(int i=0;i<120*20;i++) {
+            const int leg=i/120%4;
+            if(i%2==0) {
+                const bool round=i>120*12;
+                desk.mouse({round?int(60*std::sin(i/30.)):leg==0 || leg==3?-14:14,
+                            round?int(60*std::cos(i/22.)):leg<2?-9:9,i%120==50?1u:0u,i%120==70?1u:0u});
+            }
+            const auto s=desk.advance(1./120);
+            planted(s);
+            if(s.grip==1) mouse.add(s,Bench::mouseHand);
+        }
+    }
+    std::printf("arm length: %d keys, longest %.1f, shoulder drawn %.1f, elbow %.1f off the line; "
+                "mouse longest %.1f, drawn %.1f, elbow %.1f\n",
+                struck,keys.longest,keys.drawn,keys.straight,mouse.longest,mouse.drawn,mouse.straight);
+    check(keys.longest<145 && mouse.longest<145,"a foreleg stretched to its key or the mouse");
+    check(keys.drawn<3 && mouse.drawn<3,"a shoulder was drawn after the paw");
+    check(keys.straight>11 && mouse.straight>11,"a working arm locked straight");
+}
+
+// The hardest the chest and the head are thrown, one tick of the contact clock
+// at a time. Jumps and the cuts between them and the taskbar are left out.
+struct Shake {
+    float chest=0,head=0;
+    Vec at[2],speed[2];
+    int ticks=0,cut=3;
+    bool perched=false;
+    void add(const Workbench& cat,const Scene& s,bool count=true) {
+        const Vec now[]={s.root.world(Girdles(s.pose).chest),s.root.world(HeadFrame(s.pose).origin)};
+        if(s.perched!=perched || cat.aloft()) {perched=s.perched;cut=ticks+3;}
+        float* most[]={&chest,&head};
+        for(int i=0;i<2;i++) {
+            const Vec v=(now[i]-at[i])*240;
+            if(count && ticks>cut) *most[i]=std::max(*most[i],distance(v,speed[i])*240);
+            at[i]=now[i];speed[i]=v;
+        }
+        ++ticks;
+    }
+};
+// Keys as the desk can get them: unnamed, named ones in the middle rows, and
+// named ones all over the far rows.
+enum Typist {Private,Middle,Far};
+static void press(Workbench& cat,Typist who,int k) {
+    if(who==Private) {cat.tap();return;}
+    const auto& board=cat.board();
+    constexpr int rows[]={0,0,1,0};
+    const int r=who==Middle?1+k%3:rows[k%4];
+    cat.tap({{r,(k*(who==Middle?5:7)+2)%int(board.row(r).size())},L"x"});
+}
+// Every rhythm from a key and a half to eight a second. Around three the paws
+// start back down between keys and are called up again.
+static void rhythm() {
+    float chest[3]{},head[3]{};
+    for(int every:{30,36,48,60,70,74,78,80,84,90,100,120,160})
+        for(Typist who:{Private,Middle,Far}) {
+            Workbench cat;
+            cat.setLive(true);
+            for(int i=0;i<480;i++) cat.advance(1./240);
+            Shake shake;
+            for(int i=0,k=0;i<240*12;i++) {
+                if(i%every==0) press(cat,who,k++);
+                shake.add(cat,cat.advance(1./240),i>480);
+            }
+            chest[who]=std::max(chest[who],shake.chest);
+            head[who]=std::max(head[who],shake.head);
+        }
+    std::printf("typing: chest %.0f unnamed, %.0f middle keys, %.0f far keys; head %.0f, %.0f, %.0f units/s2 at most\n",
+                chest[0],chest[1],chest[2],head[0],head[1],head[2]);
+    // A body tied to the lift of the paws threw its chest at 125000.
+    check(chest[Private]<5000 && chest[Middle]<9500 && chest[Far]<11000,"typing shakes the chest");
+    for(float h:head) check(h<18000,"typing shakes the head");
+}
+// Leaving the keys or the mouse for something else, at any moment.
+static void exits() {
+    float chest=0,head=0;
+    const auto run=[&](int ticks,auto&& act,bool shift=false,bool headToo=true) {
+        Workbench cat(7u);
+        cat.configure({true});
+        cat.setLive(true);
+        for(int i=0;i<480;i++) cat.advance(1./240);
+        Shake shake;
+        int changing=0;
+        for(int i=0;i<ticks;i++) {
+            act(cat,i);
+            const auto s=cat.advance(1./240);
+            changing+=s.guest.cat>=0;
+            // Later in a shift change the two cats have their own moves.
+            shake.add(cat,s,i>400 && (!shift || (changing>0 && changing<150)));
+        }
+        chest=std::max(chest,shake.chest);
+        if(headToo) head=std::max(head,shake.head);
+    };
+    const auto rub=[](Workbench& cat,int i) {
+        if(i%4==0) cat.mouse({int(40*std::sin(i/40.)),int(40*std::cos(i/33.))});
+    };
+    for(int after:{0,4,12,24,36,48,60,75,100,160}) for(Typist who:{Private,Far}) {
+        const auto typing=[=](Workbench& cat,int i,int until) {if(i<=until && i%80==0) press(cat,who,i/80);};
+        run(1700+after,[&](Workbench& cat,int i) {typing(cat,i,800);if(i==800+after) cat.beckon({});});
+        run(1400+after,[&](Workbench& cat,int i) {typing(cat,i,480);if(i==480+after) cat.gesture({paw::Gesture::Five,{.6,-.25}});});
+        // The console takes a press off the desk at once, and its nod with it,
+        // so only the chest is held to the limit here.
+        run(1800+after,[&](Workbench& cat,int i) {typing(cat,i,480);if(i==480+after) cat.setMusic(true);if(i==1380+after) cat.setMusic(false);},false,false);
+        run(1800+after,[&](Workbench& cat,int i) {typing(cat,i,480);if(i==600+after) cat.rehearse(paw::Behavior::Stretch);});
+        run(900+after,[&](Workbench& cat,int i) {typing(cat,i,480);if(i==480+after) cat.relieve(3);},true);
+    }
+    for(int after:{0,12,36,60,120})
+        run(1800+after,[&](Workbench& cat,int i) {if(i<600) rub(cat,i);if(i==600+after) cat.beckon({});});
+    // Between the keys and the mouse, turning back half way too.
+    for(int gap:{20,30,45,60,80,100,130,170,240})
+        run(2400,[&](Workbench& cat,int i) {
+            if((i/gap)%2) rub(cat,i);
+            else if(i%gap==0) press(cat,Far,i/gap);
+        });
+    std::printf("leaving the desk work: chest %.0f, head %.0f units/s2 at most\n",chest,head);
+    check(chest<10500,"the chest jolted on the way out of typing or the mouse");
+    // Getting up throws the head at about 20000 by itself.
+    check(head<27000,"the head jolted on the way out of typing or the mouse");
+}
+
+// How much of the eyes, and of the whole head, the forelegs hide from the desk
+// camera. It looks straight along parallel lines, so a depth buffer of the
+// picture decides which is in front.
+struct Faces {
+    const Mesh& mesh;
+    std::vector<uint32_t> eyes,skull,arms; // first index of each triangle
+    explicit Faces(const Mesh& m):mesh(m) {
+        for(size_t t=0;t<m.indices.size();t+=3) {
+            const auto i=m.indices[t];
+            const int paint=int(m.vertices[i].paint);
+            auto* to=m.bindings[i].part==Part::Arm?&arms:paint==Eye?&eyes:
+                     m.bindings[i].part==Part::Skull && paint!=Whisker?&skull:nullptr;
+            if(to) to->push_back(uint32_t(t));
+        }
+    }
+    struct Hidden {float eyes,head;};
+    Hidden see(const Surface& skin,const Placement& root,float angle) const {
+        constexpr float fine=2,none=1e9f; // pixels per unit
+        const View view(angle,Stage::deskLift);
+        const auto at=[&](uint32_t index) {
+            Vec p=view.project(root.world(skin[mesh.indices[index]].p));
+            return Vec{p.x*fine,p.y*fine,p.z};
+        };
+        // The picture of the head is all that counts.
+        float left=none,top=none,right=-none,bottom=-none;
+        for(const auto* part:{&skull,&eyes}) for(auto t:*part) for(int k=0;k<3;k++) {
+            const Vec p=at(t+k);
+            left=std::min(left,p.x);right=std::max(right,p.x);
+            top=std::min(top,p.y);bottom=std::max(bottom,p.y);
+        }
+        const int w=int(right-left)+2,h=int(bottom-top)+2;
+        std::vector<float> depth[3];
+        const std::vector<uint32_t>* parts[]={&eyes,&skull,&arms};
+        for(int layer=0;layer<3;layer++) {
+            depth[layer].assign(size_t(w)*h,none);
+            for(auto t:*parts[layer]) {
+                Vec a=at(t),b=at(t+1),c=at(t+2);
+                for(Vec* v:{&a,&b,&c}) {v->x-=left;v->y-=top;}
+                const float area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+                if(std::abs(area)<1.e-6f) continue;
+                const int x0=std::max(0,int(std::min({a.x,b.x,c.x}))),x1=std::min(w-1,int(std::max({a.x,b.x,c.x}))+1);
+                const int y0=std::max(0,int(std::min({a.y,b.y,c.y}))),y1=std::min(h-1,int(std::max({a.y,b.y,c.y}))+1);
+                for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++) {
+                    const float px=x+.5f,py=y+.5f;
+                    const float u=((b.x-px)*(c.y-py)-(b.y-py)*(c.x-px))/area;
+                    const float v=((c.x-px)*(a.y-py)-(c.y-py)*(a.x-px))/area;
+                    if(u<0 || v<0 || u+v>1) continue;
+                    float& z=depth[layer][size_t(y)*w+x];
+                    z=std::min(z,u*a.z+v*b.z+(1-u-v)*c.z);
+                }
+            }
+        }
+        int seen=0,covered=0,all=0,under=0;
+        for(size_t i=0;i<depth[0].size();i++) {
+            const float eye=depth[0][i],head=std::min(eye,depth[1][i]),arm=depth[2][i];
+            if(head<none) {++all;under+=arm<head;}
+            // Only what the muzzle does not hide anyway.
+            if(eye<none && eye<=depth[1][i]+1.5f) {++seen;covered+=arm<eye;}
+        }
+        return {seen?100.f*covered/seen:0,all?100.f*under/all:0};
+    }
+};
+// Percent hidden before the shoulders took up the reach, the most of any cat:
+// mean and peak over a clip, from the front, from 40 degrees to either side.
+struct Sight {float eyeMean,eyePeak,headMean,headPeak;};
+static constexpr const char* clips[]={"far keys","unnamed keys","mouse"};
+static constexpr Sight wasHidden[3][3]={
+    {{1.15f,2.6f,2.12f,2.7f},{1.34f,5.0f,2.30f,2.9f},{1.26f,4.4f,2.32f,2.9f}},
+    {{.85f,1.8f,2.36f,2.7f},{1.04f,2.1f,2.43f,2.7f},{1.00f,2.3f,2.47f,2.7f}},
+    {{.04f,.2f,.96f,1.4f},{0,0,.84f,1.6f},{.14f,.7f,1.53f,2.2f}}
+};
+// The shoulders of a reach may not come between the face and whoever looks.
+static void face(const Stage& stage,int part,int parts) {
+    const Faces faces(stage.cat);
+    const float angles[]={0,40*pi/180,-40*pi/180};
+    Sight worst[3][3]{};
+    Surface skin;
+    Skeleton rig;
+    bool clear=true;
+    for(int cat=part;cat<breedCount;cat+=parts) for(int clip=0;clip<3;clip++) {
+        Workbench desk;
+        desk.setLive(true);
+        desk.seatNow(cat);
+        for(int i=0;i<60;i++) desk.advance(1./60);
+        Sight sum[3]{},peak[3]{};
+        int count=0;
+        for(int i=0;i<480;i++) {
+            if(clip==0 && i%24==0) {
+                const auto& board=desk.board();
+                constexpr int rows[]={0,1,0,2,0,3,1,0};
+                const int k=i/24,r=rows[k%8],n=int(board.row(r).size());
+                desk.tap({{r,k%2?n-1-k%3:k%3},L"x"});
+            }
+            if(clip==1 && i%12==0) desk.tap();
+            if(clip==2) desk.mouse({int(std::lround(70*std::sin(i/60.*4))),int(std::lround(50*std::cos(i/60.*3)))});
+            const Scene s=desk.advance(1./60);
+            if(i%3) continue;
+            stage.dress(s.cat,s.pose,s.root,s.clock,skin,rig);
+            for(int v=0;v<3;v++) {
+                const auto hidden=faces.see(skin,s.root,angles[v]);
+                sum[v].eyeMean+=hidden.eyes;sum[v].headMean+=hidden.head;
+                peak[v].eyePeak=std::max(peak[v].eyePeak,hidden.eyes);
+                peak[v].headPeak=std::max(peak[v].headPeak,hidden.head);
+            }
+            ++count;
+        }
+        for(int v=0;v<3;v++) {
+            const Sight got{sum[v].eyeMean/count,peak[v].eyePeak,sum[v].headMean/count,peak[v].headPeak};
+            auto& w=worst[clip][v];
+            w={std::max(w.eyeMean,got.eyeMean),std::max(w.eyePeak,got.eyePeak),
+               std::max(w.headMean,got.headMean),std::max(w.headPeak,got.headPeak)};
+            const auto& was=wasHidden[clip][v];
+            clear=clear && got.eyeMean<was.eyeMean+.25f && got.eyePeak<was.eyePeak+.5f &&
+                  got.headMean<was.headMean+.25f && got.headPeak<was.headPeak+.5f;
+        }
+    }
+    for(int clip=0;clip<3;clip++) {
+        std::printf("hidden by the forelegs, %s:",clips[clip]);
+        for(int v=0;v<3;v++) {
+            const auto& w=worst[clip][v];
+            std::printf("  eyes %.2f/%.1f head %.2f/%.1f",w.eyeMean,w.eyePeak,w.headMean,w.headPeak);
+        }
+        std::printf("  (mean/peak %%, 0, +40, -40 degrees)\n");
+    }
+    check(clear,"a foreleg or shoulder is in front of the face");
 }
 
 static void replay(const Stage& stage) {
@@ -617,8 +921,18 @@ static void interrupts(int hz) {
     }
     check(facedAway && s.depart==0,"automatic return failed");
 }
-int main() {
+// The reach of the forepaws runs as tests of its own.
+int main(int argc,char** argv) {
     Stage stage;
+    if(argc>1) {
+        const std::string part=argv[1];
+        if(part=="arms") armLength(stage);
+        else if(part=="typing") rhythm();
+        else if(part=="exits") exits();
+        else if(part=="face" && argc>3) face(stage,std::atoi(argv[2]),std::atoi(argv[3]));
+        else check(false,"unknown part");
+        return 0;
+    }
     for(auto i:stage.batch.indices) check(i<stage.batch.vertices.size(),"invalid index");
     path(stage,false);
     path(stage,true);

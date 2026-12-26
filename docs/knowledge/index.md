@@ -1,6 +1,7 @@
 # PawCloser project knowledge
 
 - [3D motion and skinning](modules/npr-motion.md) — menu selection, transition boundaries, crawl exit, eye and ear cues, four-limb IK, proportions and joint containment, paw and toe controls, skin weights, floor contacts and tests.
+- [Dynamics layer](modules/npr-motion.md#dynamics-layer) — inertia between pose and bones, reach limits of the drawn legs, continuous guard corrections, resting springs and motion checks.
 - [3D workbench](modules/npr-motion.md#workbench-contacts) — world anchors, prop heights, return turns, scheduling and the replay.
 - [Visit to the taskbar](modules/taskbar-visit.md) — jumps, climb and peek, desk and cat layers, picture margins, offset timing, route retuning.
 - [Soft trunk and resting poses](modules/npr-motion.md#soft-trunk-and-resting-poses) — spine map, settled seated height, curl and roll, floor contact, gait sway and the shared shader.

@@ -12,6 +12,7 @@
 #include "desk_paws.hpp"
 #include "gesture_reply.hpp"
 #include "trip.hpp"
+#include "dynamics.hpp"
 
 namespace paw::npr {
 // What the paws do on the desk without live input.
@@ -65,6 +66,7 @@ class Workbench {
     void seat(int next) {
         cat=next;
         incoming=-1;shiftTick=0;greetTick=0;greeted=false;
+        dynamics={}; // the offsets were the other cat's
         brain.personality(breed().nature);
         brain.favour(breed().habit);
     }
@@ -94,6 +96,7 @@ class Workbench {
     DeskInput input;
     DeskPaws paws;
     Trip trip;
+    Dynamics dynamics;
     bool onRim() const {return trip.move==Trip::Move::Rim;}
     // Seconds at the taskbar without anyone playing. Counted from the arrival
     // and again from the end of everything done together.
@@ -165,6 +168,25 @@ class Workbench {
         sniff.follow(0,5,dt);
         attend(striking,occupied || engaged());
         wag();
+        // A shift change holds the offsets as they are and fades them out.
+        if(shiftTick) return;
+        Scene soon,next;
+        Dynamics::Input in{source(),behavior(),trip.walking()};
+        if(in.walking) {soon=trip.later(BalanceController::foresight,breed(),time);in.soon=&soon;}
+        // Walk a copy of the trip on, over the end of a move too.
+        if(trip.away() && !onRim() && dynamics.looking()) {
+            Trip ahead=trip;
+            for(int i=0;i<ReachGuard::lead;i++) ahead.travel(leave,breed());
+            next.clock=time+ReachGuard::lead*dt;
+            ahead.pose(next,breed());
+            in.next=&next;
+        }
+        dynamics.tick(authored(),in,dt);
+    }
+    // Names what authors the pose, so that a change of it can be smoothed.
+    int source() const {
+        const int response=reply.responseTick?int(reply.response):0;
+        return ((int(behavior())*64+int(trip.move))*8+trip.node)*32+response*2+(greetTick>0);
     }
     // Take up the request kept from a walk or from another response.
     void answerWaiting() {
@@ -199,7 +221,7 @@ class Workbench {
             bool free=!occupied && !cleared() && !drag && !engaged() && reply.response==Gesture::None && !called;
             paws.reachMouse(free,live?input.wantsMouse():demo==Demo::Mouse,live,input,time,dt);
         }
-        paws.trail(dt);
+        paws.trail(input,dj,dt);
         paws.liftKeyboard(striking,called);
         return striking;
     }
@@ -369,16 +391,19 @@ class Workbench {
         shiftWeight(scene);
     }
     // What the cat is doing on top of its stance, in the order it applies.
-    void perform(Scene& scene) const {
+    void act(Scene& scene) const {
         auto& p=scene.pose;
         dj.dance(p);
         if(greetTick) greetingPose(scene,breed().greeting,float(greetTick)/greetLength());
         if(behavior()!=Behavior::None) behaviorPose(scene,behavior(),brain.phase(),brain.style(),cartoon);
         twitch(p);
         interact(scene);
+    }
+    // Keep the limbs apart, whatever moved them.
+    void part(Scene& scene) const {
         // Forepaws on the keys, the mouse, the taskbar or a jump keep their aim.
         const bool aimed=aloft() || (scene.depart<1 && behavior()==Behavior::None);
-        Separation::resolve(p,{aimed,aimed,false,false});
+        Separation::resolve(scene.pose,{aimed,aimed,false,false});
     }
     void twitch(Posture& p) const {
         for(int i=0;i<4;i++) {
@@ -387,6 +412,36 @@ class Workbench {
             for(auto& toe:p.articulation[i].toe) toe.curl+=.42f*jerk;
             p.ears[i%2]+=.35f*jerk;
         }
+    }
+    // The pose as the actions draw it, before anything with inertia. A shift
+    // change adds the second cat to it later.
+    Scene authored() const {
+        const auto gaze=signals.gaze();
+        Scene scene;
+        scene.clock=time;
+        scene.give=cartoon.follow;
+        scene.pointer={pointerX.x,pointerY.x};
+        scene.bench.board=input.board;
+        auto& p=scene.pose;
+        p.breath=idle.breath();
+        p.blink=idle.lids();
+        p.attention=float(signals.curiosity());
+        p.pupil=pupil.value();
+        trip.pose(scene,breed());
+        p.squash*=cartoon.squash;
+        for(int i=0;i<2;i++) p.ears[i]+=float(signals.ear())+idle.ears(i);
+        stir(scene,gaze);
+        // Finish withdrawing from the keys during the start of a rise.
+        if(!trip.away() || paws.keyboardLift) paws.work(scene,input,dj,live);
+        for(int i=0;i<6;i++) p.tail[i]=tail.joint(i,p.chest,p.hip);
+        scene.cat=cat;
+        scene.deck.swap=float(swapTick)/swapTicks;
+        dj.show(scene.deck);
+        if(!shiftTick) {
+            act(scene);
+            paws.carry(scene,input,dj);
+        }
+        return scene;
     }
 public:
     Workbench()=default;
@@ -425,6 +480,7 @@ public:
         greetTick=0;greeted=false;voice=CatCall::None;
         trip.reset();
         paws.reset();
+        dynamics={};
     }
     void aim(Point point) {
         cursor={std::clamp(point.x,-1.,1.),std::clamp(point.y,-1.,1.)};
@@ -604,34 +660,19 @@ public:
     Scene advance(double elapsed) {
         carry+=std::clamp(elapsed,0.,.1);
         while(carry+1e-12>=dt) {tick();carry-=dt;}
-        const auto gaze=signals.gaze();
-        Scene scene;
-        scene.clock=time;
-        scene.give=cartoon.follow;
-        scene.pointer={pointerX.x,pointerY.x};
-        scene.bench.board=input.board;
-        auto& p=scene.pose;
-        p.breath=idle.breath();
-        p.blink=idle.lids();
-        p.attention=float(signals.curiosity());
-        p.pupil=pupil.value();
-        trip.pose(scene,breed());
-        p.squash*=cartoon.squash;
-        for(int i=0;i<2;i++) p.ears[i]+=float(signals.ear())+idle.ears(i);
-        stir(scene,gaze);
-        // Finish withdrawing from the keys during the start of a rise.
-        if(!trip.away() || paws.keyboardLift) paws.work(scene,input,dj,live);
-        for(int i=0;i<6;i++) p.tail[i]=tail.joint(i,p.chest,p.hip);
-        scene.cat=cat;
-        scene.deck.swap=float(swapTick)/swapTicks;
-        dj.show(scene.deck);
+        Scene scene=authored();
         if(shiftTick) {
             Handoff::sample(scene,shiftTick,incoming);
-            Separation::resolve(p);
+            // Gone long before the first mark, so the two cats meet as drawn.
+            const float left=1-ease(shiftTick/120.f);
+            paws.carry(scene,input,dj,left);
+            dynamics.apply(scene,left);
+            Separation::resolve(scene.pose);
             Separation::resolve(scene.guest.pose);
             return scene;
         }
-        perform(scene);
+        dynamics.apply(scene);
+        part(scene);
         return scene;
     }
 };

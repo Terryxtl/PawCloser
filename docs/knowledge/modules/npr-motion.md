@@ -50,6 +50,23 @@ Transition ends after the weight shift and destination contacts. Crawl entry is 
 
 Verified on Windows x64 LLVM-MinGW Release, `b5dc347` plus uncommitted changes, 59/59 CTest. In `src/npr/route.hpp` · Route::sample the hips lead the shoulders both when the cat rises and when it sits (`sitting`). Moving both together looks like a lift.
 
+## Dynamics layer
+
+- Status: verified on Windows x64 LLVM-MinGW Release, `c411164` plus uncommitted changes, 66/66 CTest. MSVC 19.44 `/W4` compiled `dynamics.cpp`, `motion_metrics.cpp`, `gait.cpp` and `inspect.cpp` without warnings from these headers; not linked.
+- Evidence: `src/npr/dynamics.hpp` · Dynamics, `src/npr/reach_guard.hpp` · ReachGuard, `src/npr/workbench.hpp` · tick, authored, advance, `tests/dynamics.cpp`, `tests/motion_metrics.cpp`. Modules and parameters are listed in [ANIMATION.md](../../ANIMATION.md#动力学层).
+
+**Contract.** `authored` has no memory. `Dynamics` ticks at 240 Hz and `apply` must not change state, so all frame rates agree. It moves trunk and neck channels only, never paws, root or contacts. The floor limit on `hip` and `shoulder` offsets in `Inertialization::apply` is weighted by `ease(chest)`: a seated crouch is negative, and a hard limit stopped the trunk within a tick as the cat got up. During a shift change the state is held and faded out in 120 ticks, and `seat` clears it. `GaitAdaptation` at speed 1 is the drawn walk.
+
+**The drawn forelegs are nearly at their reach limit.** A forepaw lifted 14% higher, or a trunk offset under one unit, puts a paw out of reach (`LegIK::limited`). The rise of the shoulders, the lean and the twist in `Route::carryWeight` serve that reach: do not scale them with speed or variation. `LegIK` reads nod (seated) but not the neck, yaw, tilt or ears.
+
+**Guard corrections must be continuous.** A per-frame bisection of one strength over all offsets flipped between 1 and 0.81 on single ticks and threw the head at 140000 units/s². A limit can close in by 0.64 units in one tick, so even a minimal per-frame correction kinks. `ReachGuard` therefore looks `lead` ticks ahead (a walked copy of `Trip`, which crosses move boundaries where `Trip::later` clamps), averages a sliding maximum, and blends all sufficient channels by inverse movement: picking the cheapest flickered between two near-equal channels at the desk. Predicting with offsets 34 ticks old missed limits. Watch `dynamics_workbench` · "jolted on the walk" (limit 6000 units/s² above the drawn motion within ±0.1 s) and do not raise it to pass.
+
+**Springs must come to rest.** A decaying spring reaches subnormal numbers and doubled the desk tick after one walk. Use `quiet` (`src/npr/quiet.hpp`) on any new one.
+
+**Known in the drawn motion, unchanged by the layer.** `Den` starts each swing 0.105 after the last while a swing takes 0.205, so two paws are often in the air. The rise from the seat (clip `call`, frames 13–17 at 60 Hz) has all four paws 2–16 units up. `MotionMetrics` reports these as unsupported in `lie`, `wake`, `stretch`, `crawl`, `call` and `visit`, and `inspect metrics all` exits 1.
+
+**Tests.** `ctest --test-dir build -R "dynamics|motion_metrics|handoff" --output-on-failure`; `inspect metrics <clip,...|all>` for faults and smoothness.
+
 ## Tail life
 
 - Status: verified on Windows x64 LLVM-MinGW Release, `b5dc347` plus uncommitted changes, 58/58 CTest and offline renders. Art review pending.
@@ -97,7 +114,21 @@ The paw meets the shell at `MouseShape::contact`, 5 units ahead of the crown, pi
 
 While held, the mouse slides 9 units away from the keyboard but only 5 towards it (`DeskInput::slideOut`, `slideIn`), since the case starts 82 units from `Board::centerX`. `MouseShape::swing` turns it about the wrist to make sideways motion readable.
 
-A seated foreleg always ends up at its length limit, because `LegIK::fore` slides the shoulder up. Leaning the body alone never bends the elbow: `PawControl::slack` lowers that slide. At 32 units the arm looks bow-legged, 17 is in use. A large `balance` pushes the hips the other way and takes the far hind leg to its limit, so `hipShift` compensates. `tests/workbench.cpp` · drags covers the corners with clicks.
+**Reaching** (verified on Windows x64 LLVM-MinGW Release, `c411164` plus uncommitted changes, 75/75 CTest). Past its length `LegIK::fore` drags the socket after the paw without bound (`LegIK::slid` records how far), which reads as a stretched arm: up to 17 units for far keys. The body now takes the reach: `DeskPaws::shortfall` measures shoulder to wrist from the seat, `trail` follows it with a spring and `carry` lowers `shoulder`, leans and shifts. The mouse arm lowers the chest the same way. Keep these when changing it:
+
+- `keyboardLift` turns round in the gaps between keys and `mousePhase` when the mouse is dropped or taken up. They may drive the paws, never the body directly: at three keys a second a trunk scaled by the lift threw the chest at 125000 units/s².
+- `carry` runs after every other action, whether or not `work` runs, and fades with `depart`, `chest` and the shift change. A gate on it drops the pose in one tick.
+- The head goes forward with the chest (`lower` counters only its travel up and aside). Countering it in depth too left the lowered shoulders in front of the eyes: 4% of the eyes hidden on average against 1% before. `inspect clear` does not see this, because it is a matter of view and the shoulder rows of an arm do not count against the head. `tests/workbench.cpp` · face measures it (CTest `reach_face_*`); look at pictures at 520 px or more per cat.
+- `Handoff::sample` carries `shoulder` with the other sways. Without it the working shoulders (`busy`) dropped on the first tick of a shift change.
+- One spring for both paws' forward need. A maximum of two springs jumped the chest where one overtook the other, and a fast sideways spring swung the weight between the paws.
+- Do not use `slouch` for reach: it draws the hips back and put the tail into the hind leg (`inspect clear livekeys`, 30 to 106 frames).
+- A free paw in the air must drop with the shoulder, or `LegIK` reports it limited.
+- Paw anchors and timing do not depend on the reach.
+- `props()` in `tests/workbench.cpp` finds the pressed cap on the compact board only. On a full board it reports false key penetration.
+
+`tests/workbench.cpp` · armLength, rhythm, exits, face and drags cover it (CTest `reach_arms`, `reach_typing`, `reach_exits`, `reach_face_0`–`5`); `inspect sheet livekeys|livemouse` shows it. Test more rhythms than the fastest: the jolt showed between 2.4 and 3.1 keys a second and not at 8. Behaviour leaves that play with the keys (`KeyPlay`, `MousePlay`) pose the paws themselves and were not measured.
+
+`PawControl::slack` lowers the shoulder slide of the mouse arm. At 32 units it looks bow-legged, 17 is in use. A large `balance` pushes the hips the other way and takes the far hind leg to its limit, so `hipShift` compensates.
 
 The default jump back up lands on the side of the mouse. `Visit::slant` brings the cat in from further out, or its head rises through the mouse (`workbench` · "mouse penetration"). Below 0.3 it touches.
 

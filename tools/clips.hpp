@@ -165,6 +165,22 @@ inline Clip recordDesk(const std::string& name) {
         run(110);
         return clip;
     }
+    // Keys over the whole board and a mouse that goes round its whole run.
+    if(name=="livekeys" || name=="livemouse") {
+        skip(60);
+        for(int i=0;i<480;i++) {
+            if(name=="livekeys" && i%24==0) {
+                const auto& board=cat.board();
+                constexpr int rows[]={0,1,0,2,0,3,1,0};
+                const int k=i/24,r=rows[k%8],n=int(board.row(r).size());
+                cat.tap({{r,k%2?n-1-k%3:k%3},L"x"});
+            }
+            if(name=="livemouse")
+                cat.mouse({int(std::lround(70*std::sin(i/60.*4))),int(std::lround(50*std::cos(i/60.*3)))});
+            run(1);
+        }
+        return clip;
+    }
     if(name=="visit") {
         // Down to the bar and back up, with the jumps in full.
         skip(60);cat.beckon({});

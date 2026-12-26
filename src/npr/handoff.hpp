@@ -73,7 +73,7 @@ public:
         // So are the small shifts of weight. The one who walks off stops
         // leaning on a haunch, and the one who sits down takes that over.
         constexpr float Posture::* sway[]={&Posture::balance,&Posture::hipShift,&Posture::bend,
-                                           &Posture::tilt,&Posture::twist};
+                                           &Posture::tilt,&Posture::twist,&Posture::shoulder};
         float carried[std::size(sway)];
         for(size_t i=0;i<std::size(sway);i++) {carried[i]=a.*sway[i];a.*sway[i]=0;}
         b.breath=a.breath;

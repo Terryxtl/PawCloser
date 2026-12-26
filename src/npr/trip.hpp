@@ -17,6 +17,7 @@ struct Trip {
     // The desktop measures the way down. Changes wait until the next leap.
     float below=Visit::usual,drop=Visit::usual;
     bool toRight=false,right=false;
+    int outings=0;
     // Shorter return strides and small turning steps use a quicker cadence.
     static constexpr int pivotStride=Route::pivotTicks,stand=126;
     int duration(const Breed& breed) const {
@@ -39,7 +40,7 @@ struct Trip {
         if(elapsedTicks==duration(breed)) {
             // Re-read the latest intent only after the final contact.
             switch(move) {
-            case Move::Desk: if(called) {move=Move::Rise;right=toRight;} break;
+            case Move::Desk: if(called) {move=Move::Rise;right=toRight;++outings;} break;
             case Move::Sit: case Move::Settle: move=called?Move::Rise:Move::Desk; break;
             case Move::Leap: case Move::Drop: move=called?Move::Climb:Move::Bound; break;
             case Move::Climb:
@@ -73,6 +74,8 @@ struct Trip {
     void pose(Scene& scene,const Breed& breed) const {
         const float clock=float(elapsedTicks);
         float t=clock/std::max(1,duration(breed));
+        scene.speed=1/breed.pace;
+        scene.variation={7.3f*float(outings%512),1};
         switch(move) {
         case Move::Desk: Route::sample(scene,0); break;
         case Move::Rise: {
@@ -101,6 +104,15 @@ struct Trip {
             scene.root.origin.x=-scene.root.origin.x;
             scene.root.heading=-scene.root.heading;
         }
+    }
+    // The pose a little later, as far as the move under way is sure to last.
+    Scene later(float seconds,const Breed& breed,double now=0) const {
+        Trip t=*this;
+        t.elapsedTicks=std::min(duration(breed),elapsedTicks+int(240*seconds+.5f));
+        Scene scene;
+        scene.clock=now+seconds; // the sway of the walk runs on it
+        t.pose(scene,breed);
+        return scene;
     }
     // Back to the seat at once. The measured taskbar stays.
     void reset() {move=Move::Desk;node=elapsedTicks=0;}
