@@ -1,0 +1,2 @@
+#define IDI_PAW_APP 101
+#define IDI_PAW_TRAY 102

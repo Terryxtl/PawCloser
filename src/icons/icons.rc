@@ -1,0 +1,4 @@
+#include "icons.h"
+
+IDI_PAW_APP ICON "app.ico"
+IDI_PAW_TRAY ICON "tray.ico"

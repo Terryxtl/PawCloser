@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="paw" x1=".18" y1=".9" x2=".55" y2="0">
+      <stop stop-color="#07858b"/>
+      <stop offset=".53" stop-color="#05b8ad"/>
+      <stop offset=".85" stop-color="#2dc9aa"/>
+      <stop offset="1" stop-color="#8bf6c1"/>
+    </linearGradient>
+    <linearGradient id="palm" x1=".25" y1="1" x2=".87" y2=".02">
+      <stop stop-color="#038599"/>
+      <stop offset=".46" stop-color="#10c6b0"/>
+      <stop offset=".86" stop-color="#2adfaa"/>
+      <stop offset="1" stop-color="#b8ffbd"/>
+    </linearGradient>
+    <radialGradient id="shade" cx=".55" cy=".91" r=".67">
+      <stop offset=".46" stop-color="#002346" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#062549" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="light" x1=".16" y1="1" x2=".96" y2="0">
+      <stop stop-color="white" stop-opacity=".14"/>
+      <stop offset=".6" stop-color="white" stop-opacity=".65"/>
+      <stop offset="1" stop-color="white" stop-opacity=".24"/>
+    </linearGradient>
+    <radialGradient id="sock" cx=".42" cy=".21" r=".8">
+      <stop stop-color="#fffffa"/>
+      <stop offset=".72" stop-color="#fff4e1"/>
+      <stop offset="1" stop-color="#edd7bf"/>
+    </radialGradient>
+    <linearGradient id="amber" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#ffedab"/>
+      <stop offset="1" stop-color="#ffba4c"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".32" y1=".5" x2="1" y2=".5">
+      <stop stop-color="#002e51" stop-opacity="0"/>
+      <stop offset="1" stop-color="#002e51" stop-opacity=".38"/>
+    </linearGradient>
+    <linearGradient id="overlap" x1=".31" y1=".42" x2=".91" y2=".63">
+      <stop stop-color="#022d58" stop-opacity="0"/>
+      <stop offset="1" stop-color="#022d58" stop-opacity=".33"/>
+    </linearGradient>
+    <radialGradient id="contact">
+      <stop offset=".51" stop-color="#002042" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#002042" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fur" x1=".35" y1="0" x2=".42" y2="1">
+      <stop stop-color="#31526b"/>
+      <stop offset=".35" stop-color="#24334b"/>
+      <stop offset=".8" stop-color="#0a1122"/>
+      <stop offset="1" stop-color="#284e52"/>
+    </linearGradient>
+    <path id="pads" d="M18 104C10 95 5 83 5 68L4 46C3 26 25 20 34 37L35 23C37 1 66 0 68 23L68.5 30L72 21C82 0 112 12 103 35L93 61L90 92L54 110L24 107Z"/>
+  </defs>
+
+  <!-- Three pads behind the cat. The fourth curves across its chest. -->
+  <use xlink:href="#pads" fill="url(#paw)"/>
+  <use xlink:href="#pads" fill="url(#shade)"/>
+  <path fill="url(#fold)" d="M4 46C3 26 25 20 34 37L31 81L35 95L18 104C10 95 5 83 5 68Z"/>
+  <path fill="url(#overlap)" d="M35 23C37 1 66 0 68 23L68.5 30L55 65L33 64Z"/>
+  <path fill="url(#overlap)" d="M72 21C82 0 112 12 103 35L93 61L79 81L57 59Z"/>
+  <path fill="white" opacity=".28" d="M35 23C37 1 66 0 68 23C64 4 39 3 35 23ZM72 21C82 0 112 12 103 35C109 14 83 3 72 21ZM4 46C3 26 25 20 34 37C24 23 5 28 4 46Z"/>
+
+  <path fill="url(#fur)" d="M21 71C23 60 19 37 25 38C33 39.3 43 48 49 54Q58 53 66 57C77 52 92 46 91 53C90 61 86 74 84 87L72 96L36 104C25 98 19 82 21 71Z"/>
+  <g fill="url(#amber)" transform="rotate(9 54 75)">
+    <ellipse cx="41" cy="72" rx="4.5" ry="7.5"/>
+    <ellipse cx="67" cy="72" rx="4.5" ry="7.5"/>
+  </g>
+  <path fill="#fff9ed" d="M49.5 80C49.5 78 56.5 79 56 81C55.9 81.7 53.2 83 52.4 83C51.7 83 49.5 81 49.5 80Z"/>
+
+  <path fill="url(#palm)" d="M18 104C37 88 56 102 76 84C92 69.6 93 41 111 41C125 41 131 56 121 70L98 101C77 129 40 128 18 104Z"/>
+  <path fill="url(#light)" d="M18 104C37 88 56 102 76 84C92 69.6 93 41 111 41Q116 41 119 43C99 37 97 66 79 85C59 105 40 90 18 104Z"/>
+  <g transform="translate(42 95) rotate(-8)">
+    <ellipse cy="2.5" rx="15" ry="10" fill="url(#contact)"/>
+    <path fill="url(#sock)" d="M-10 0C-10-13 10-13 10 0C10 5 7 7.3 3.7 7Q0 9-3.7 7C-7 7.3-10 5-10 0Z"/>
+    <path fill="#c9ab8d" d="M-4.4 7Q-5 3-3.2 2Q-4 4-3 7.3ZM4.4 7Q5 3 3.2 2Q4 4 3 7.3Z"/>
+  </g>
+</svg>

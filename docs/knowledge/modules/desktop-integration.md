@@ -53,3 +53,11 @@ The app and `PawCloserPanel.exe` always ship together (owner, 2026-12-25). Packa
 MSVC rejects a string literal over 16 KB (C2026), while Clang and GCC accept it. `src/npr/shader.hpp.in` therefore uses one literal per HLSL file. Split a file before it passes 16,380 bytes, as was done with `hair.hlsl` and `markings.hlsl`. A new HLSL file also goes into `CMakeLists.txt`, `shader.hpp.in` and `tools/frame.hpp`. Build with Visual Studio before pushing, because Windows CI does.
 
 `ctest --test-dir build -j 16 -R "board|text|settings_win|desktop_win|cats_win|desk_input"`. Sheet of all boards: `turntable --boards 100 35`, raw RGB at 1200 × 1020.
+
+## Windows icons
+
+Verified at `c411164` plus uncommitted icon changes with an MSVC x64 Release build. All 19 embedded images matched the rendered PNGs and loaded with `LoadImageW`.
+
+CMake compiles `src/icons/icons.rc` into `PawCloser.exe`. Keep `IDI_PAW_APP` first for the shell and window class (`src/windows.cpp`). `TrayIcon` in `src/tray_win.hpp` uses `IDI_PAW_TRAY` at the system small icon size and switches to `IDI_WARNING` while the camera is active.
+
+The build consumes the ICO files directly. After editing `src/icons/tray.svg`, refresh all sizes of `tray.ico` (16, 20, 24, 28, 32, 40, 48, 64) and the 16, 20 and 24 px entries of `app.ico`. Render the remaining `app.ico` entries (28, 32, 40, 48, 64, 96, 128, 256) from `src/icons/app.svg` to keep the small cat face legible.

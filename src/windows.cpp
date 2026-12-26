@@ -990,6 +990,7 @@ class App {
         if(!ok) return false;
         if(benchmark.active()) working=true;
         WNDCLASSW wc{};wc.lpfnWndProc=dispatch;wc.hInstance=instance;
+        wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(IDI_PAW_APP));
         wc.hCursor=LoadCursorW(nullptr,IDC_HAND);wc.lpszClassName=L"PawCloser";
         if(!RegisterClassW(&wc)) return false;
         if(!CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_NOREDIRECTIONBITMAP,
