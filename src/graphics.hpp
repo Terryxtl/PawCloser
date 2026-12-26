@@ -6,12 +6,10 @@
 #include <d3d11.h>
 #include <d3d12.h>
 #include <dcomp.h>
-#include <dwrite.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <memory>
 #include <string>
-#include <cwchar>
 
 namespace paw {
 using Microsoft::WRL::ComPtr;
@@ -35,15 +33,7 @@ class Graphics {
     ComPtr<IDCompositionDevice> composition;
     ComPtr<IDCompositionTarget> target;
     ComPtr<IDCompositionVisual> visual;
-    ComPtr<ID2D1Factory1> factory;
-    ComPtr<ID2D1Device> d2d;
-    ComPtr<ID2D1DeviceContext> dc;
-    ComPtr<ID2D1Bitmap1> bitmap;
     std::unique_ptr<npr::Renderer> model;
-    ComPtr<IDWriteTextFormat> label;
-    ComPtr<ID2D1SolidColorBrush> ink;
-    double scale=1;
-    npr::Extent badges;
     // The cat's own picture during a visit to the taskbar.
     struct Outing {
         HWND window=nullptr;
@@ -83,52 +73,6 @@ class Graphics {
         check(next.target->SetRoot(next.frame.Get()));
         outing=std::move(next);
     }
-    // Direct2D only writes the key names.
-    void openLabels() {
-        ComPtr<IDXGIDevice> surfaceDevice;
-        check(device.As(&surfaceDevice));
-        check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()));
-        check(factory->CreateDevice(surfaceDevice.Get(),&d2d));
-        check(d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
-        ComPtr<IDXGISurface> surface;
-        check(swap->GetBuffer(0,IID_PPV_ARGS(&surface)));
-        auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                    D2D1::PixelFormat(format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
-        check(dc->CreateBitmapFromDxgiSurface(surface.Get(),&props,&bitmap));
-        dc->SetTarget(bitmap.Get());
-    }
-    void drawLabels(const npr::Bench& bench) {
-        badges={};
-        if(!bench.press[0].legend && !bench.press[1].legend) return;
-        if(!label) {
-            openLabels();
-            ComPtr<IDWriteFactory> fonts;
-            check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
-                                      reinterpret_cast<IUnknown**>(fonts.GetAddressOf())));
-            check(fonts->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                  DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,16,L"",&label));
-            check(label->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER));
-            check(label->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER));
-            check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&ink));
-            dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        }
-        dc->BeginDraw();
-        float zoom=std::max(.70f,float(scale));
-        dc->SetTransform(D2D1::Matrix3x2F::Scale(zoom,zoom));
-        for(int i=0;i<2;i++) {
-            auto text=bench.press[i].legend;
-            if(!text) continue;
-            float x=(i?293.f:107.f)*float(scale)/zoom,y=238*float(scale)/zoom;
-            const float wide=46*zoom/float(scale);
-            badges.add((i?293.f:107.f)-wide,(i?293.f:107.f)+wide);
-            auto box=D2D1::RectF(x-46,y-14,x+46,y+14);
-            ink->SetColor(D2D1::ColorF(0x51372e,.95f));
-            dc->FillRoundedRectangle(D2D1::RoundedRect(box,13,13),ink.Get());
-            ink->SetColor(D2D1::ColorF(0xffe1ad));
-            dc->DrawText(text,UINT32(std::wcslen(text)),label.Get(),box,ink.Get());
-        }
-        check(dc->EndDraw());
-    }
 public:
     Adapter selected{};
     bool green=false;
@@ -148,24 +92,31 @@ public:
         check(swap->GetBuffer(0,IID_PPV_ARGS(&backBuffer)));
         model=std::make_unique<npr::Renderer>(device.Get(),backBuffer.Get(),4,keys);
         description+=L" · 3D "+std::to_wstring(model->sampleCount())+L"×";
-        scale=w/400.;
         check(composition->Commit());
+    }
+    // Take on another size without a new device, which would blank the window
+    // while it compiles its shaders.
+    void resize(UINT w,UINT h) {
+        // The swap chains refuse while anything still refers to their buffers.
+        outing.buffer.Reset();
+        model->detach();
+        check(swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,0));
+        ComPtr<ID3D11Texture2D> buffer;
+        check(swap->GetBuffer(0,IID_PPV_ARGS(&buffer)));
+        model->attach(buffer.Get());
+        if(outing.swap) {
+            check(outing.swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,0));
+            check(outing.swap->GetBuffer(0,IID_PPV_ARGS(&outing.buffer)));
+        }
     }
     void present(float angle,const npr::Posture& posture,
                  const npr::Scene* desk=nullptr,int cat=0,const npr::Shot& shot={}) {
         model->green=green;
-        if(desk) {
-            model->draw(angle,*desk,shot);
-            drawLabels(desk->bench);
-        } else model->draw(npr::View(angle),posture,cat);
+        if(desk) model->draw(angle,*desk,shot);
+        else model->draw(npr::View(angle),posture,cat);
         check(swap->Present(1,0));
     }
-    // Columns used by the desk and its key names.
-    npr::Extent extent() const {
-        auto e=model->extent();
-        if(badges.left<badges.right) e.add(badges.left,badges.right);
-        return e;
-    }
+    npr::Extent extent() const { return model->extent(); }
     // Draw the cat's own picture at a point of `window`. Rows from `cut` down
     // stay empty. The swap chain carries the offset, which then reaches the
     // screen with its picture. A commit may land one frame before or after it.

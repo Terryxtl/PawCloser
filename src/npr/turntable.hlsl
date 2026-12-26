@@ -1,4 +1,4 @@
-cbuffer Camera : register(b0) { float cosine, sine, tilt, lift; float blink,attention,gazeX,gazeY; float4 spots[10]; float4 litKeys; float4 mouth; /* jaw, green screen, pupil, spark */ float4 lids; /* wide, smile, wink, cross */ Fur fur; float4 hooks[2]; };
+cbuffer Camera : register(b0) { float cosine, sine, tilt, lift; float blink,attention,gazeX,gazeY; float4 spots[10]; float4 litPads; float4 mouth; /* jaw, green screen, pupil, spark */ float4 lids; /* wide, smile, wink, cross */ Fur fur; float4 hooks[2]; };
 
 // A single triangle covers the ground strip. Its depth stays behind
 // every solid surface. Black with fractional alpha is premultiplied.
@@ -40,7 +40,7 @@ Fragment vsMain(float3 rest:POSITION0,float3 p:POSITION1,float3 n:NORMAL,float3 
     f.screen=float4(q.x/200,q.y/170,.5-q.z/viewDepth,1);
     f.normal=rotateView(n);
     f.rest=rest;
-    if(paint.z==Prop && paint.x>0 && any(paint.x==litKeys))
+    if(paint.z==Prop && paint.x>0 && any(paint.x==litPads))
         f.rest=paint.y>0?rest*1.35+.12:rest*float3(1,.48,.18);
     f.height=p.y;
     f.xy=float2(200+q.x,170-q.y);

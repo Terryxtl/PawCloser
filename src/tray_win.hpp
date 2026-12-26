@@ -7,6 +7,38 @@
 #include <string>
 
 namespace paw {
+// The shell sends UP, DBLCLK, UP for a double-click. Defer only the
+// position reset. The camera warning must still stop capture immediately.
+struct TrayClicks {
+    enum Action { None, Wait, ResetPosition, StopCapture, ShowPanel, ShowMenu };
+    bool pending=false,ignoreRelease=false;
+
+    Action receive(LPARAM message,bool capturing) {
+        switch(message) {
+        case WM_LBUTTONDOWN:
+            ignoreRelease=false;
+            break;
+        case WM_LBUTTONDBLCLK:
+            pending=false;
+            ignoreRelease=true;
+            return ShowPanel;
+        case WM_LBUTTONUP:
+            if(ignoreRelease) {ignoreRelease=false;break;}
+            pending=!capturing;
+            return capturing?StopCapture:Wait;
+        case WM_RBUTTONUP:
+            pending=false;
+            return ShowMenu;
+        }
+        return None;
+    }
+    Action expire() {
+        if(!pending) return None;
+        pending=false;
+        return ResetPosition;
+    }
+};
+
 // The notification area icon, its tip and its balloon.
 class TrayIcon {
     NOTIFYICONDATAW icon{};

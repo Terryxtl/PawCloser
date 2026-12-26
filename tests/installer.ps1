@@ -43,7 +43,9 @@ try {
     }
     $e=Get-ItemProperty $entry
     Assert-That ($e.InstallLocation -eq $dir -and $e.UninstallString -eq "`"$dir\Uninstall.exe`"" -and $e.EstimatedSize -gt 1000) 'listed in Installed apps'
-    Assert-That ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -eq "$dir\PawCloser.exe") 'Start menu shortcut'
+    $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    Assert-That ($shortcut.TargetPath -eq "$dir\PawCloser.exe") 'Start menu shortcut'
+    Assert-That ($shortcut.IconLocation -eq "$dir\PawCloser.ico,0" -and (Test-Path "$dir\PawCloser.ico")) 'Start menu icon'
 
     $cat=Start-Cat "$dir\PawCloser.exe"; $other=Start-Cat "$base\other\PawCloser.exe"
     Assert-That ((Start-Process $Setup '/S' -Wait -PassThru).ExitCode -eq 0) 'upgrade while running'
@@ -55,7 +57,7 @@ try {
     $cat=Start-Cat "$dir\PawCloser.exe"
     Assert-That ((Invoke-Removal $dir) -eq 0) 'silent removal while running'
     Assert-That ($cat.WaitForExit(2000)) 'the removed copy closed'
-    Assert-That (-not (Test-Path "$dir\PawCloser*.exe") -and -not (Test-Path $link) -and -not (Test-Path $entry)) 'program, shortcut and entry removed'
+    Assert-That (-not (Test-Path "$dir\PawCloser*.exe") -and -not (Test-Path "$dir\PawCloser.ico") -and -not (Test-Path $link) -and -not (Test-Path $entry)) 'program, shortcut and entry removed'
     Assert-That (-not (Get-Startup)) 'startup entry removed'
     Assert-That ((Get-Content "$dir\vision\mine.txt") -eq 'keep' -and @(Get-ChildItem "$dir\vision").Count -eq 1) 'files of others kept, gesture files removed'
     Assert-That ((Get-Print $settings) -eq $before) 'settings untouched'

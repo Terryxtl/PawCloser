@@ -10,7 +10,7 @@ enum class Stream { Off, Clear, Green };
 // Of the settings window, which is the only thing it changes. No menu has it.
 enum class Theme { System, Light, Dark };
 struct IntegrationCommand {
-    static constexpr UINT language=200,standard=220,size=230,stream=240,startup=250,theme=252,display=260,end=display+16;
+    static constexpr UINT language=200,standard=220,size=230,stream=240,startup=250,theme=252,display=260,scale=display+16,end=scale+CatScale::count;
 };
 inline Language systemLanguage() {
     wchar_t tag[LOCALE_NAME_MAX_LENGTH]{};
@@ -31,6 +31,13 @@ inline void keyboardMenu(HMENU parent,const KeyboardChoice& choice) {
     AppendMenuW(root,MF_SEPARATOR,0,nullptr);
     for(UINT i=0;i<3;i++) AppendMenuW(root,MF_STRING,C::size+i,tr(Text::SizeCompact+int(i)));
     radio(root,C::size,3,UINT(choice.size));
+}
+inline void scaleMenu(HMENU parent,int percent) {
+    using C=IntegrationCommand;
+    auto root=DeskAudio::submenu(parent,tr(Text::SizeLabel));
+    if(!root) return;
+    for(int i=0;i<CatScale::count;i++) AppendMenuW(root,MF_STRING,C::scale+UINT(i),(std::to_wstring(CatScale::at(i))+L"%").c_str());
+    radio(root,C::scale,CatScale::count,UINT((percent-CatScale::least)/CatScale::step));
 }
 inline void streamMenu(HMENU parent,Stream stream) {
     using C=IntegrationCommand;
@@ -55,7 +62,7 @@ inline void displayMenu(HMENU parent,const std::vector<Screen>& screens,const Sc
     if(screens.size()<2) return;
     auto root=DeskAudio::submenu(parent,tr(Text::Display));
     if(!root) return;
-    for(UINT i=0;i<screens.size() && i<C::end-C::display;i++) {
+    for(UINT i=0;i<screens.size() && i<C::scale-C::display;i++) {
         auto& s=screens[i];
         auto label=std::to_wstring(s.number)+L" · "+std::to_wstring(s.full.width())+L" × "+std::to_wstring(s.full.height());
         if(s.primary) label+=std::wstring(L" · ")+tr(Text::DisplayPrimary);

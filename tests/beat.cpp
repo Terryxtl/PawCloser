@@ -43,7 +43,7 @@ static void rhythm(double rate,double bpm,float gain) {
         double ratio=60/m.period/bpm;
         // Half time is a legitimate reading of a very fast track.
         bool half=bpm>140 && std::abs(ratio-.5)<.01;
-        check(m.playing && m.confidence>.35,"no pulse",bpm,m.confidence);
+        check(m.dance && m.playing && m.confidence>.35,"no pulse",bpm,m.confidence);
         check(half || std::abs(ratio-1)<.01,"tempo",bpm,60/m.period);
         double now=(k+1)*double(chunk.size())/rate-track.offset;
         double error=std::remainder(m.phase*m.period-now,60/bpm);
@@ -118,12 +118,30 @@ static void irregular() {
         --burst;
         for(auto& v:chunk) v*=float(envelope);
         talk.push(chunk.data(),480);
+        check(!noise.music().dance && !talk.music().dance,"irregular sound triggered console");
         if(k>400) worst=std::max(worst,double(std::max(noise.music().confidence,talk.music().confidence)));
     }
     std::printf("irregular confidence %.2f\n",worst);
     check(worst<.3,"imagined a pulse",worst);
 }
+static void automaticDesk() {
+    DanceGate gate;
+    Music m;
+    auto hold=[&](int frames,bool expected) {
+        for(int i=0;i<frames;i++) check(gate.tick(m)==expected,"unexpected desk change",i);
+    };
+    m.playing=true;m.confidence=.8f;
+    hold(100,false);
+    m.confidence=.1f;hold(10,false);
+    m.confidence=.8f;hold(149,false);hold(1,true);
+    m={};hold(200,true);
+    m.playing=true;m.confidence=.3f;hold(700,true);
+    m.confidence=.1f;hold(599,true);hold(1,false);
+    m.confidence=.8f;hold(149,false);hold(1,true);
+    m={};hold(299,true);hold(1,false);
+}
 int main() {
+    automaticDesk();
     std::vector<std::thread> jobs;
     for(double rate:{44100.,48000.,96000.}) jobs.emplace_back([rate]{
         for(double bpm:{80.,92.,100.,118.,128.,140.,160.,174.}) rhythm(rate,bpm,bpm==100?.02f:.3f);

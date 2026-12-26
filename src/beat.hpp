@@ -13,6 +13,24 @@ struct Music {
     double period=.5;       // seconds per beat
     double phase=0;         // beats since the last one, at the newest sample
     float level=0,bass=0,mid=0,treble=0; // 0..1 against the recent loudest
+    bool dance=false;       // sustained pulse, with a grace period for breaks
+};
+// Count analysed frames, independent of rendering speed and repeated UI polls.
+class DanceGate {
+    int pulse=0,weak=0,silent=0;
+    bool active=false;
+public:
+    bool tick(const Music& m) { // 100 Hz
+        if(!active) {
+            pulse=m.playing && m.confidence>=.35f?pulse+1:0;
+            if(pulse>=150) {active=true;weak=silent=0;}
+        } else {
+            silent=m.playing?0:silent+1;
+            weak=m.playing && m.confidence>=.2f?0:weak+1;
+            if(silent>=300 || weak>=600) {active=false;pulse=0;}
+        }
+        return active;
+    }
 };
 // Onset strength at 100 Hz, tempo from its autocorrelation, phase from
 // folding the same history onto that tempo. Nothing keeps raw audio beyond
@@ -32,6 +50,7 @@ class BeatTracker {
     float loudest=1e-4f,peak[3]{1e-6f,1e-6f,1e-6f};
     double beatFrames=0,anchor=0; // the last beat, in frames before now
     Music out;
+    DanceGate dance;
 
     float past(double back) const {
         if(back<0 || back>=history-1) return 0;
@@ -101,6 +120,7 @@ class BeatTracker {
         seen=std::min(history,seen+1);
         ++anchor;
         if(++sinceTempo>=frames/4 && out.playing && seen>=2*frames) {sinceTempo=0;estimate();}
+        out.dance=dance.tick(out);
         // Compensate for the analysis window. Calibrated against clicks.
         if(beatFrames>0) {
             double since=anchor+latency();

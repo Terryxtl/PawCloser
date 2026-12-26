@@ -231,9 +231,6 @@ public:
             // Two overlapping blocks make the wider upper half of a tall Enter.
             if(cap.step) block({cap.x+.125f*board.pitch,Bench::keyHeight,cap.z+.5f*board.depth},
                                .75f*board.pitch-.48f,.5f*board.depth-.48f,6.5f,1.4f,.85f,tint);
-            // Unused prop UV carries a stable cap ID for the highlight.
-            for(size_t i=start;i<props.size();++i)
-                batch.vertices[cat.vertices.size()+i].u=float(board.id(key));
             groups.push_back({start,props.size(),key});
         }
         size_t start=props.size();

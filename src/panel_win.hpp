@@ -5,6 +5,7 @@
 #include "autonomy_menu_win.hpp"
 #include "cats_menu_win.hpp"
 #include "child_win.hpp"
+#include "camera_devices_win.hpp"
 #include "command_win.hpp"
 #include "screens.hpp"
 #include <condition_variable>
@@ -62,8 +63,9 @@ struct PanelView {
     const VisionOptions& vision;
     int resident=0;
     bool changing=false,working=false,quiet=false;
-    bool sync=false,keys=false,music=false,musicMissing=false,camera=false,pass=false,startup=false;
+    bool sync=false,keys=false,music=false,dj=false,musicMissing=false,camera=false,pass=false,startup=false;
     bool measuring=false,measured=false; // frame times: running, and something to show
+    CameraList cameras{};
     std::vector<Screen> screens{};
     std::wstring screen{}; // id of the one in use
     std::wstring gpu{};
@@ -108,10 +110,15 @@ struct PanelView {
         out.add("resident",resident);out.add("changing",changing);
         out.add("minutes",s.cats.minutes);out.add("animated",s.cats.animated);out.add("cat_volume",s.cats.volume);
         out.add("working",working);out.add("quiet",quiet);
-        out.add("sync",sync);out.add("keys",keys);out.add("music",music);out.add("music_missing",musicMissing);
+        out.add("sync",sync);out.add("keys",keys);out.add("music",music);out.add("dj",dj);out.add("music_missing",musicMissing);
         out.add("typing",s.typing);
         out.add("autonomy",s.autonomy.enabled);out.add("approach",s.autonomy.approach);
         out.add("calm",s.autonomy.quiet);out.add("frequency",s.autonomy.frequency);
+        out.open("cameras",'[');
+        for(const auto& d:cameras.items) {
+            out.open(nullptr,'[');out.add(nullptr,d.name);out.add(nullptr,d.id);out.close(']');
+        }
+        out.close(']');
         out.add("camera",camera);out.add("device",vision.device);out.add("sensitivity",vision.sensitivity);
         out.add("mirror",vision.mirror);out.add("purr",vision.purr);
         out.open("gestures",'[');
@@ -195,7 +202,7 @@ inline UINT panelCommand(const PanelRequest& r,const PanelView& v) {
     if(k=="measure") return Measure;
     if(k=="report") return v.measured?UINT(Report):0u;
     if(k=="pass") return toggle(v.pass,Pass);
-    if(k=="scale") return r.a==s.percent?0:r.a==40?Small:r.a==100?Normal:r.a==140?Large:0u;
+    if(k=="scale") return CatScale::valid(r.a) && r.a!=s.percent?Desk::scale+UINT((r.a-CatScale::least)/CatScale::step):0u;
     if(k=="gpu") return pick(int(s.pref),4,AutoGPU);
     if(k=="saver") return toggle(s.saver,SavePower);
     if(k=="fullscreen") return r.a==2 && s.fullscreen.apps.empty()?0:pick(int(s.fullscreen.mode-FullscreenRules::Off),3,FullscreenRules::Off);
@@ -209,11 +216,11 @@ inline UINT panelCommand(const PanelRequest& r,const PanelView& v) {
     if(k=="language") return pick(int(s.language),languageCount+1,Desk::language);
     if(k=="theme") return pick(int(s.theme),3,Desk::theme);
     if(k=="startup") return toggle(v.startup,Desk::startup);
-    if(k=="sync") return v.sync || !v.music?toggle(v.sync,SyncInput):0;
-    if(k=="typing") return v.sync || v.music?0:toggle(s.typing,Tap);
+    if(k=="sync") return v.sync || !v.dj?toggle(v.sync,SyncInput):0;
+    if(k=="typing") return v.sync || v.dj?0:toggle(s.typing,Tap);
     // The rest needs the 3D desk.
     if(!v.working) return 0;
-    if(k=="keys") return v.sync && !v.quiet && !v.music?toggle(v.keys,ShowKeys):0;
+    if(k=="keys") return v.sync && !v.quiet && !v.dj?toggle(v.keys,ShowKeys):0;
     if(k=="music") return toggle(v.music,MusicDesk);
     if(k=="standard") return pick(s.keyboard.standard,4,Desk::standard);
     if(k=="board") return pick(int(s.keyboard.size),3,Desk::size);
@@ -221,8 +228,11 @@ inline UINT panelCommand(const PanelRequest& r,const PanelView& v) {
     if(k=="approach") return toggle(s.autonomy.approach,UINT(Auto::Approach));
     if(k=="calm") return toggle(s.autonomy.quiet,UINT(Auto::Quiet));
     if(k=="frequency") return pick(s.autonomy.frequency,3,UINT(Auto::Low));
-    if(k=="camera") return r.a==1 && v.quiet?0:r.a==1 && !v.camera?UINT(StartCamera):r.a==0 && v.camera?UINT(StopCamera):0u;
-    if(k=="device") return v.camera?0:pick(v.vision.device,4,Device);
+    if(k=="camera") return r.a==1 && (v.quiet || v.cameras.items.empty())?0:r.a==1 && !v.camera?UINT(StartCamera):r.a==0 && v.camera?UINT(StopCamera):0u;
+    if(k=="device") {
+        int index=v.cameras.index(r.a);
+        return v.camera || r.a==v.vision.device || index<0?0:Device+UINT(index);
+    }
     if(k=="sensitivity") return pick(v.vision.sensitivity,3,Sensitivity);
     if(k=="mirror") return toggle(v.vision.mirror,Mirror);
     if(k=="purr") return s.cats.volume?toggle(v.vision.purr,Purr):0;

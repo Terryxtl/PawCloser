@@ -42,7 +42,7 @@ class App {
     SettingsFile store;
     bool settingsReadOnly=false;
     bool pass=false,dragging=false,pressed=false;
-    bool rebuild=true,suspended=false,locked=false,watching=false;
+    bool rebuild=true,resized=false,suspended=false,locked=false,watching=false;
     bool spin=false,dirty=true;
     float angle=0;
     npr::Animator animator;
@@ -67,6 +67,13 @@ class App {
     POINT lastPointer{};
     static constexpr int handover=5; // frames
     VisionOptions vision;
+    CameraList cameras;
+    bool camerasChanged=false;
+    void refreshCameras() {
+        if(camera.active()) return;
+        camerasChanged=false;
+        cameras.refresh(listCameras(),vision.device,tr(Text::CameraLabel));
+    }
     HandGestures gestures;
     unsigned revocations=0;
     VisionStats visionStats;
@@ -76,7 +83,7 @@ class App {
     Area kept{}; // columns of the window in use, and its size
     unsigned calmFrames=0;
     bool hidden=false,inMenu=false;
-    static constexpr UINT_PTR desktopTimer=1,cameraTimer=2,panelTimer=3;
+    static constexpr UINT_PTR desktopTimer=1,cameraTimer=2,panelTimer=3,trayTimer=4;
     bool working=false;
     bool paused=false;
     POINT origin{},down{};
@@ -90,17 +97,20 @@ class App {
     ULONGLONG nextLayoutCheck=0;
     UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
     TrayIcon trayIcon;
+    TrayClicks trayClicks;
     bool updateTip() {
         std::wstring tip=L"PawCloser · ";
         // The camera comes first, in case a long line is cut off.
         if(camera.active()) tip+=std::wstring(tr(Text::TipCamera))+L" · ";
-        tip+=workbench.musical()?tr(Text::TipMusic):input.showingKeys()?tr(Text::TipKeys):
+        if(music.active()) tip+=std::wstring(tr(Text::TipMusic))+L" · ";
+        tip+=workbench.musical()?settings.cats.name(workbench.expected()):input.showingKeys()?tr(Text::TipKeys):
              input.enabled()?tr(Text::TipSync):settings.cats.name(working?workbench.expected():settings.cats.current);
         return trayIcon.update(camera.active(),tip);
     }
     void stopCamera(bool error=false) {
         if(camera.active()) {
             camera.stop();
+            camerasChanged=true;
             KillTimer(hwnd,cameraTimer);
             RawRegistration::unwatch(hwnd);
             gestures={};
@@ -112,6 +122,7 @@ class App {
     }
     void startCamera() {
         if(camera.active() || hidden || suspended || locked || !working) return;
+        const int selected=vision.device;
         // The consent dialog pumps session messages even without Raw Input.
         if(!RawRegistration::watch(hwnd)) {stopCamera(true);return;}
         unsigned before=revocations;
@@ -123,7 +134,8 @@ class App {
             RawRegistration::unwatch(hwnd);
             return;
         }
-        if(!camera.start(vision.device,false,vision.enabled[int(Gesture::Heart)])) {
+        refreshCameras();
+        if(selected!=vision.device || !camera.start(cameras.index(selected),false,vision.enabled[int(Gesture::Heart)])) {
             RawRegistration::unwatch(hwnd);
             stopCamera(true);
         } else if(!updateTip() || !SetTimer(hwnd,cameraTimer,250,nullptr)) stopCamera(true);
@@ -146,22 +158,38 @@ class App {
         if(metrics.recording) visionStats.accept(action,confirmation);
         if(cue.action==Gesture::Pet && vision.purr) DeskAudio::purr(settings.cats.volume);
     }
-    // Listening to the speakers replaces listening to the keyboard and mouse.
-    // The grant to do so lasts for this run, like the camera.
-    void setMusic(bool on) {
+    // Only the actual console takes the place of live keyboard and mouse input.
+    void switchDeck(bool on) {
         if(on==workbench.musical()) return;
-        if(on && (!working || (!hidden && !music.start()))) {
-            say(hwnd,Text::MusicFailed,MB_ICONWARNING);
-            return;
-        }
         DeskAudio::stop();
         if(on) {
             input.clear(workbench);
             input.pause();
-        } else music.stop();
+        }
         workbench.setMusic(on);
         if(!on && input.enabled()) sync(true);
         updateTip();
+    }
+    // Pausing capture never changes the user's saved choice.
+    void pauseMusic() {
+        music.stop();
+        workbench.setMusic(false);
+    }
+    void resumeMusic() {
+        if(!settings.autoMusic || !working || !watching || locked || suspended ||
+           hidden || benchmark.active() || music.active()) return;
+        if(!music.start()) say(hwnd,Text::MusicFailed,MB_ICONWARNING);
+        updateTip();
+    }
+    void toggleMusic() {
+        settings.autoMusic=!settings.autoMusic;
+        if(settings.autoMusic) resumeMusic();
+        else {
+            music.stop();
+            switchDeck(false);
+            updateTip();
+        }
+        saveSettings();
     }
     void changeCat(int next) {
         if(workbench.relieve(next,settings.cats.animated)) shift.restart();
@@ -195,13 +223,14 @@ class App {
         updateTip();
     }
     // Take up following again where a launch, a lock or sleep left it.
-    void resumeSync() {
+    void resumeDesk() {
+        resumeMusic();
         if(settings.follow && working && !benchmark.active() && !input.enabled() && !locked && !suspended && !workbench.musical()) sync(true);
     }
     // Switch between the desk and the turntable.
     void show(bool desk) {
         stopCamera();
-        setMusic(false);
+        pauseMusic();
         if(input.enabled()) sync(false);
         else if(working) DeskAudio::stop();
         working=desk;
@@ -218,7 +247,7 @@ class App {
             else say(hwnd,Text::LockWatchFailed,MB_ICONWARNING);
         }
         updateTip();
-        resumeSync();
+        resumeDesk();
     }
     void saveSettings() {
         if(!settingsReadOnly && !store.save(settings)) {
@@ -244,7 +273,7 @@ class App {
         hidden=hide;
         if(hidden) {
             stopCamera();
-            music.stop();
+            pauseMusic();
             metrics.pause();
             input.pause();
             updateTip();
@@ -254,9 +283,9 @@ class App {
             visit.hide();
             ShowWindow(hwnd,SW_HIDE);
         } else {
-            if(workbench.musical()) {
-                if(!music.start()) setMusic(false);
-            } else if(input.enabled()) sync(true);
+            resumeMusic();
+            if(input.enabled()) sync(true);
+            updateTip();
             ShowWindow(hwnd,SW_SHOWNOACTIVATE);
             dirty=true;
         }
@@ -275,7 +304,7 @@ class App {
         spot.left-=lean.pixels();spot.right-=lean.pixels();
         if(area(now)==spot) return;
         SetWindowPos(hwnd,HWND_TOPMOST,spot.left,spot.top,spot.width(),spot.height(),SWP_NOACTIVATE);
-        rebuild|=area(now).width()!=spot.width();
+        resized|=area(now).width()!=spot.width();
     }
     // Remember where the cat was left.
     void keepSpot() {
@@ -445,7 +474,10 @@ class App {
     bool integrate(UINT cmd) {
         using C=IntegrationCommand;
         if(cmd<C::language || cmd>=C::end) return false;
-        if(cmd>=C::display) {
+        if(cmd>=C::scale) {
+            settings.percent=CatScale::at(int(cmd-C::scale));
+            settle();
+        } else if(cmd>=C::display) {
             if(cmd-C::display<screens.size()) {
                 settings.perch.home=screens[cmd-C::display].id;
                 settle();
@@ -481,10 +513,11 @@ class App {
         v.changing=workbench.changing();
         v.working=working;v.quiet=hidden || suspended;
         v.sync=input.enabled();v.keys=input.showingKeys();
-        v.music=workbench.musical();v.musicMissing=music.unavailable();
+        v.music=settings.autoMusic;v.dj=workbench.musical();v.musicMissing=music.unavailable();
         v.measuring=metrics.recording;
         v.measured=v.measuring || !metrics.intervals.empty() || camera.active() || visionStats.hasRecognition;
         v.camera=camera.active();v.pass=pass;v.startup=panelStartup;
+        v.cameras=cameras;
         v.screens=panelScreens;
         if(auto screen=settings.perch.choose(panelScreens)) v.screen=screen->id;
         if(graphics) v.gpu=graphics->description;
@@ -496,6 +529,7 @@ class App {
         panelStartup=Startup{}.enabled();
     }
     void openPanel() {
+        refreshCameras();
         if(panel.active()) {panel.raise();return;}
         if(!panel.start(hwnd,panelMessage) || !SetTimer(hwnd,panelTimer,250,nullptr)) {
             brokenPanel();
@@ -538,7 +572,7 @@ class App {
         DiscardOnReturn discard{camera};
         if(request.key=="display") {
             screens=listScreens();
-            for(size_t i=0;i<screens.size();i++) if(screens[i].number==request.a) {
+            for(size_t i=0;i<screens.size() && i<IntegrationCommand::scale-IntegrationCommand::display;i++) if(screens[i].number==request.a) {
                 integrate(IntegrationCommand::display+UINT(i));
                 break;
             }
@@ -600,9 +634,10 @@ class App {
     void deskItems(HMENU root,bool brief) {
         item(root,Call,tr(Text::Call)); item(root,Return,tr(Text::Return));
         if(!brief) catsMenu(root,settings.cats,workbench.resident(),workbench.changing(),hidden || suspended);
-        item(root,MusicDesk,tr(music.unavailable()?Text::MusicMissing:Text::MusicDesk),workbench.musical());
+        item(root,MusicDesk,tr(music.unavailable()?Text::MusicMissing:Text::MusicDesk),settings.autoMusic);
         if(!brief) autonomyMenu(root,settings.autonomy);
-        cameraMenu(root,!brief,vision,camera.active(),hidden || suspended,settings.cats.volume!=0);
+        refreshCameras();
+        cameraMenu(root,!brief,vision,cameras,camera.active(),hidden || suspended,settings.cats.volume!=0);
         if(input.enabled() || !workbench.musical())
             item(root,SyncInput,tr(input.enabled()?Text::SyncStop:Text::SyncStart),input.enabled());
         // Turning names off stays one click away.
@@ -627,8 +662,7 @@ class App {
     }
     void deviceItems(HMENU root) {
         separator(root);
-        item(root,Small,L"40%",settings.percent==40); item(root,Normal,L"100%",settings.percent==100);
-        item(root,Large,L"140%",settings.percent==140);
+        scaleMenu(root,settings.percent);
         separator(root);
         if(graphics) AppendMenuW(root,MF_DISABLED|MF_GRAYED,0,graphics->description.c_str());
         item(root,AutoGPU,tr(Text::GpuAuto),settings.pref==Preference::Auto);
@@ -717,7 +751,7 @@ class App {
     }
     // Camera options.
     void chooseVision(UINT cmd) {
-        if(cmd>=Device && cmd<Device+4 && !camera.active()) vision.device=int(cmd-Device);
+        if(cmd>=Device && cmd-Device<cameras.items.size() && !camera.active()) vision.device=cameras.items[cmd-Device].id;
         if(cmd>=Sensitivity && cmd<Sensitivity+3) vision.sensitivity=int(cmd-Sensitivity);
         if(cmd>EnableGesture && cmd<EnableGesture+gestureCount) {
             auto& on=vision.enabled[cmd-EnableGesture];
@@ -772,7 +806,7 @@ class App {
         case StopCamera: stopCamera();return;
         case Mirror: vision.mirror=!vision.mirror;return;
         case Purr: vision.purr=!vision.purr;if(!vision.purr) DeskAudio::stop();return;
-        case MusicDesk: setMusic(!workbench.musical()); return;
+        case MusicDesk: toggleMusic(); return;
         case SyncInput: toggleSync(); break;
         case ShowKeys: toggleKeys(); break;
         case Preview: case Workbench3D:
@@ -800,10 +834,6 @@ class App {
         case Report: report(); break;
         case Quit: DestroyWindow(hwnd); return;
         case SavePower: settings.saver=!settings.saver; rebuild=true; break;
-        case Small: case Normal: case Large:
-            settings.percent=cmd==Small?40:cmd==Normal?100:140;
-            settle();
-            break;
         case AutoGPU: case FastGPU: case LowGPU: case SystemGPU:
             settings.pref=Preference(cmd-AutoGPU); rebuild=true; break;
         }
@@ -823,20 +853,20 @@ class App {
     }
     LRESULT onSession(WPARAM w) {
         if(w==WTS_SESSION_LOCK || w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT || w==WTS_SESSION_LOGOFF) {
-            ++revocations;stopCamera();setMusic(false);sync(false);
+            ++revocations;stopCamera();pauseMusic();sync(false);
             locked=watching;
             metrics.pause();
             if(working) workbench.recover();
         } else if(w==WTS_SESSION_UNLOCK || w==WTS_CONSOLE_CONNECT || w==WTS_REMOTE_CONNECT) {
             locked=false;dirty=true;
             // A reconnected session may still show the lock screen.
-            if(w==WTS_SESSION_UNLOCK) resumeSync();
+            if(w==WTS_SESSION_UNLOCK) resumeDesk();
         }
         return 0;
     }
     LRESULT onPower(WPARAM w) {
         if(w==PBT_APMSUSPEND) {
-            ++revocations;stopCamera();setMusic(false);
+            ++revocations;stopCamera();pauseMusic();
             if(input.enabled()) sync(false);
             else if(working) DeskAudio::stop();
             metrics.pause();suspended=true;workbench.recover();
@@ -844,15 +874,20 @@ class App {
         if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
             suspended=false;rebuild=true;
             visibility();
-            resumeSync();
+            resumeDesk();
         }
         if(w==PBT_APMPOWERSTATUSCHANGE && settings.saver && settings.pref==Preference::Auto) rebuild=true;
         return TRUE;
     }
     LRESULT onTimer(WPARAM w) {
+        if(w==trayTimer) {
+            KillTimer(hwnd,trayTimer);
+            if(trayClicks.expire()==TrayClicks::ResetPosition) {setPass(false);home(settings.percent);}
+        }
         if(w==desktopTimer) visibility();
         if(w==cameraTimer && camera.active() && inMenu) pollCamera();
         if(w==panelTimer && panel.active()) {
+            if(camerasChanged && !inMenu) refreshCameras();
             if(++panelTicks>=8) lookAround();
             panel.publish(view().state());
         }
@@ -902,10 +937,16 @@ class App {
         return 0;
     }
     LRESULT onTray(LPARAM l) {
-        if(l==WM_RBUTTONUP) menu();
-        if(l==WM_LBUTTONUP) {
-            if(camera.active()) stopCamera();
-            else {setPass(false);home(settings.percent);}
+        const auto action=trayClicks.receive(l,camera.active());
+        if(action==TrayClicks::None) return 0;
+        KillTimer(hwnd,trayTimer);
+        if(action==TrayClicks::Wait) {
+            if(!SetTimer(hwnd,trayTimer,GetDoubleClickTime(),nullptr)) onTimer(trayTimer);
+        } else if(action==TrayClicks::StopCapture) stopCamera();
+        else if(action==TrayClicks::ShowMenu) menu();
+        else if(action==TrayClicks::ShowPanel && !inMenu) {
+            if(panel.active() || PanelProcess::installed()) choose(OpenPanel);
+            else menu();
         }
         return 0;
     }
@@ -950,6 +991,9 @@ class App {
             BeginPaint(hwnd,&paint); EndPaint(hwnd,&paint);
             dirty=true; return 0;
         }
+        case WM_DEVICECHANGE:
+            camerasChanged=true;
+            return TRUE;
         case WM_DISPLAYCHANGE:
             rebuild=true;
             if(!pressed) settle();
@@ -1034,7 +1078,7 @@ class App {
     }
     // Nothing on screen can change until a message arrives.
     bool resting() {
-        return suspended || locked || hidden || (!working && (paused || (!spin && !animator.active())) && !dirty && !rebuild);
+        return suspended || locked || hidden || (!working && (paused || (!spin && !animator.active())) && !dirty && !rebuild && !resized);
     }
     // Move the cat on by dt, as a desk scene or a turntable posture.
     void simulate(double dt,npr::Posture& posture,npr::Scene& scene) {
@@ -1042,7 +1086,11 @@ class App {
         else if(working) {
             if(GetTickCount64()>=nextLayoutCheck) furnish();
             if(!pressed && !inMenu && !workbench.musical()) input.poll(hwnd,workbench);
-            if(workbench.musical()) workbench.hear(music.poll());
+            if(music.active()) {
+                auto sample=music.poll();
+                switchDeck(sample.dance);
+                if(sample.dance) workbench.hear(sample);
+            }
             if(camera.active()) pollCamera();
             if(workbench.approaching() || workbench.away()) survey();
             if(workbench.followsPointer()) workbench.aim(pointer());
@@ -1059,6 +1107,13 @@ class App {
         const bool green=settings.stream==Stream::Green;
         if(graphics) graphics->green=green;
         std::optional<AdapterId> lost;
+        if(resized && !rebuild) {
+            RECT r{};
+            GetClientRect(hwnd,&r);
+            try {graphics->resize(UINT(r.right),UINT(r.bottom));vacant=false;}
+            catch(HRESULT) {rebuild=true;}
+        }
+        resized=false;
         if(!rebuild) {
             try { present(posture,working?&scene:nullptr); }
             catch(HRESULT) {

@@ -14,7 +14,7 @@ namespace paw {
 // click-through and live state never cross a launch boundary.
 struct DesktopSettings {
     Preference pref=Preference::Auto;
-    bool saver=false,typing=false,follow=true;
+    bool saver=false,typing=false,follow=true,autoMusic=false;
     int percent=100;
     DeskAudio audio;
     FullscreenRules fullscreen;
@@ -29,12 +29,13 @@ struct DesktopSettings {
     std::wstring encode() const {
         std::wostringstream out;
         const auto& mix=audio.mix;
-        out<<std::boolalpha<<L"version = 7\n"
+        out<<std::boolalpha<<L"version = 8\n"
            <<L"scale = "<<percent<<L"\n"
            <<L"gpu = "<<unsigned(pref)<<L"\n"
            <<L"battery_saver = "<<saver<<L"\n"
            <<L"simulate_typing = "<<typing<<L"\n"
            <<L"follow_input = "<<follow<<L"\n"
+           <<L"auto_music = "<<autoMusic<<L"\n"
            <<L"sound = "<<mix.enabled<<L"\n"
            <<L"tone = "<<unsigned(mix.tone)<<L"\n"
            <<L"keyboard_level = "<<mix.keyboard<<L"\n"
@@ -136,11 +137,12 @@ struct DesktopSettings {
             return s.keyboard.valid() && s.perch.valid();
         };
         unsigned version=0,gpu=0,tone=0,mode=0,count=0;
-        if(!read(L"version",version) || version<1 || version>7 ||
-           !read(L"scale",s.percent) || (s.percent!=40 && s.percent!=100 && s.percent!=140) ||
+        if(!read(L"version",version) || version<1 || version>8 ||
+           !read(L"scale",s.percent) || !CatScale::valid(s.percent) ||
            !read(L"gpu",gpu) || gpu>unsigned(Preference::System) ||
            !read(L"battery_saver",s.saver) || !read(L"simulate_typing",s.typing) ||
            (version>=6 && !read(L"follow_input",s.follow)) ||
+           (version>=8 && !read(L"auto_music",s.autoMusic)) ||
            !read(L"sound",mix.enabled) || !read(L"tone",tone) || tone>unsigned(KeyTone::Crisp) ||
            !read(L"keyboard_level",mix.keyboard) || mix.keyboard>4 ||
            !read(L"mouse_level",mix.mouse) || mix.mouse>4 ||

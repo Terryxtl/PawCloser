@@ -116,8 +116,11 @@ static void schema() {
           legacy->audio.mix.enabled && legacy->fullscreen.contains(L"C:\\Game.exe"));
     check(legacy->autonomy.enabled && legacy->autonomy.approach &&
           !legacy->autonomy.quiet && legacy->autonomy.frequency==1);
-    reject(L"version = 7",L"version = 8");
-    for(int v=1;v<7;v++) reject(L"version = 7",L"version = "+std::to_wstring(v));
+    check(!s.autoMusic && !legacy->autoMusic);
+    reject(L"auto_music = false\n",L"");
+    reject(L"auto_music = false",L"auto_music = 1");
+    reject(L"version = 8",L"version = 9");
+    for(int v=1;v<8;v++) reject(L"version = 8",L"version = "+std::to_wstring(v));
     reject(L"follow_input = true\n",L"");
     reject(L"follow_input = true",L"follow_input = 1");
     reject(L"cat = 0",L"cat = 11");
@@ -155,16 +158,17 @@ static void schema() {
     auto pretending=s.encode();
     decoded=DesktopSettings::decode(pretending);
     check(decoded && decoded->typing && decoded->follow);
-    for(int version:{6,5,4,3,2}) {
+    for(int version:{7,6,5,4,3,2}) {
         auto older=pretending;
         auto drop=[&](const std::wstring& line) {older.erase(older.find(line),line.size());};
-        drop(L"theme = 0\n");
+        drop(L"auto_music = false\n");
+        if(version<7) drop(L"theme = 0\n");
         if(version<6) drop(L"follow_input = true\n");
         if(version<4) {
             auto begin=older.find(version==3?L"language = ":L"cat = 0"),finish=older.find(L"fullscreen = ");
             older.erase(begin,finish-begin);
         }
-        older.replace(older.find(L"version = 7"),11,L"version = "+std::to_wstring(version));
+        older.replace(older.find(L"version = 8"),11,L"version = "+std::to_wstring(version));
         auto upgraded=DesktopSettings::decode(older);
         check(upgraded && upgraded->follow && upgraded->typing==(version>=5));
         if(upgraded) upgraded->typing=false;
@@ -174,7 +178,7 @@ static void schema() {
     reject(L"autonomy_quiet = false\n",L"");
     reject(L"autonomy_frequency = 1",L"autonomy_frequency = -1");
     reject(L"autonomy_frequency = 1",L"autonomy_frequency = 3");
-    reject(L"scale = 100",L"scale = 0");
+    for(auto bad:{L"scale = 0",L"scale = 30",L"scale = 45",L"scale = 210"}) reject(L"scale = 100",bad);
     reject(L"gpu = 0",L"gpu = 4");
     reject(L"sound = false",L"sound = 1");
     reject(L"keyboard_level = 4",L"keyboard_level = 5");
@@ -281,6 +285,10 @@ static void integration() {
         streamMenu(parent,s.stream);
         languageMenu(parent,Language(l));
         check(GetMenuItemCount(parent)==3);
+        auto sizes=CreatePopupMenu();
+        scaleMenu(sizes,CatScale::at(3));
+        for(int i=0;i<CatScale::count;i++) check(bool(state(sizes,C::scale+UINT(i))&MF_CHECKED)==(i==3));
+        check(DestroyMenu(sizes)!=FALSE);
         for(UINT i=0;i<4;i++) check(bool(state(parent,C::standard+i)&MF_CHECKED)==(i==2));
         for(UINT i=0;i<3;i++) check(bool(state(parent,C::size+i)&MF_CHECKED)==(i==2) &&
                                     bool(state(parent,C::stream+i)&MF_CHECKED)==(i==2));
@@ -388,6 +396,7 @@ static void storage() {
     s.saver=true;
     s.typing=true;
     s.follow=false;
+    s.autoMusic=true;
     s.audio.mix={true,KeyTone::Crisp,0,3};
     check(s.fullscreen.add(L"C:\\测试 & O'Brien\\studio.exe"));
     check(s.fullscreen.add(L"D:\\Game\\studio.exe"));
@@ -402,7 +411,8 @@ static void storage() {
     reload(first);
     HANDLE lock=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
     check(lock!=INVALID_HANDLE_VALUE);
-    s.percent=40;
+    s.percent=70;
+    s.autoMusic=false;
     check(!store.save(s));
     CloseHandle(lock);
     reload(first);

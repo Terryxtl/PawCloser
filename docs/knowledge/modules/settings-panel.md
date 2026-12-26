@@ -12,6 +12,10 @@ Requests carry the wanted value, never "toggle". `panelCommand` returns 0 when t
 
 Consent stays in the host: `camera 1` and `keys 1` only reach the same dialogs as the menu. While a dialog, the menu or a drag is active every request is dropped except `camera 0`.
 
+## Tray clicks
+
+Verified at `d10a73a` plus uncommitted changes with `panel_win` (synthetic click sequences and panel protocol). In `src/tray_win.hpp` · TrayClicks and `src/windows.cpp` · onTray/onTimer, the first release stops active capture immediately or schedules the position reset after the system double-click interval. A double-click cancels the reset, consumes the final release and opens or raises the panel. If the panel executable is missing, the full menu opens. Physical tray input remains unverified.
+
 ## Short menu
 
 `App::menu` is brief while `PawCloserPanel.exe` exists and has not failed in this run: daily actions, consent-sensitive off switches and Quit. Everything else is panel only. A new setting needs a panel control, and an entry in the full menu, which is the fallback when the file is missing or the panel ends before it sends `ready` (after its window opens). The theme is the exception: it only changes the panel, so no menu has it. The next successful open makes the menu short again.
@@ -38,6 +42,7 @@ The theme (0 follows Windows, 1 light, 2 dark) is a host setting like the rest. 
 - Microsoft YaHei UI and JhengHei UI have no semibold, so 600 comes out as bold. Mark a chosen item with colour, not weight.
 - Latin languages use the Segoe UI Variable Text and Display cuts when both are installed, and Segoe UI otherwise. The fallback on Windows 10 is untested.
 - `cat.rs` copies the front view of the 3D cats in `docs/art/cats.webp`: huge low eyes, small ears, tiny muzzle. Compare with that picture after a change to the model.
+- `Panel::slider` serves the volumes and the cat size. It uses `on_drag_move`, so a drag goes on outside the rail. GPUI stops the move that starts a drag, so the `on_drag` callback has to ask for that position itself.
 - Knobs glide with `with_spring`, which keeps its position by element ID. A state from the host retargets it.
 - Icons are inline SVG in `icons.rs`. `svg().data` needs no asset source.
 

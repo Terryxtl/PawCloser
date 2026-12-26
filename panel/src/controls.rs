@@ -6,9 +6,11 @@ use crate::{
     theme::{Ramp, Theme, even_digits},
 };
 use gpui::{
-    Anchor, AnimationExt, AnyElement, Context, Div, ElementId, Hsla, MouseButton, Role, SharedString,
-    SpringAnimation, SpringConfig, Stateful, Toggled, anchored, deferred, div, prelude::*, px, rgb,
+    Anchor, AnimationExt, AnyElement, Bounds, Context, Div, DragMoveEvent, ElementId, Empty, Hsla, MouseButton, Pixels,
+    Role, SharedString, SpringAnimation, SpringConfig, Stateful, Toggled, anchored, canvas, deferred, div, prelude::*,
+    px, rgb,
 };
+use std::{cell::Cell, rc::Rc};
 
 /// Slightly springy, settled within a quarter of a second.
 const GLIDE: SpringConfig = SpringConfig::new(700., 42., 1.);
@@ -237,7 +239,7 @@ impl Panel {
             .bg(if open { t.well_hover } else { t.well })
             .group_hover("menu", move |s| s.bg(hover))
             .whitespace_nowrap()
-            .child(label)
+            .child(div().when(name == "device", |s| s.max_w(px(350.)).truncate()).child(label))
             .child(icon(OPENER, 14., t.soft));
         focus(trigger, t)
             .relative()
@@ -246,6 +248,7 @@ impl Panel {
                 let rows = options.into_iter().map(|(label, value)| self.item(name, label, value, value == chosen));
                 let sheet = div()
                     .id("list")
+                    .when(name == "device", |s| s.max_h(px(300.)).overflow_y_scroll())
                     .occlude()
                     .min_w(px(180.))
                     .p(px(5.))
@@ -281,7 +284,7 @@ impl Panel {
             .rounded(px(8.))
             .whitespace_nowrap()
             .hover(move |s| s.bg(hover))
-            .child(label)
+            .child(div().when(name == "device", |s| s.max_w(px(390.)).truncate()).child(label))
             .children(on.then(|| icon(CHECK, 15., t.on)))
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
@@ -297,52 +300,79 @@ impl Panel {
 
     /// Five steps from silent to full.
     pub fn volume(&self, name: &'static str, level: i32) -> AnyElement {
-        const STEP: f32 = 36.;
         let t = &self.theme;
         let label = if level > 0 { SharedString::from(format!("{}%", level * 25)) } else { self.t("Mute") };
-        let ask = move |to: i32| {
-            if to != level && (0..=4).contains(&to) {
-                send(format!("{name} {to}"));
+        let title = self.t(if name == "key.volume" { "KeyVolume" } else if name == "mouse.volume" { "MouseVolume" } else { "CatVolume" });
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(icon(if level > 0 { SOUND } else { MUTED }, 17., t.soft))
+            .child(self.slider(name, title, label, Stops { least: 0, step: 1, count: 5, gap: 36. }, level))
+            .into_any_element()
+    }
+
+    /// The size of the cat in percent, the same steps as `src/screens.hpp` · CatScale.
+    pub fn scale(&self, percent: i32) -> AnyElement {
+        let stops = Stops { least: 40, step: 10, count: 17, gap: 12. };
+        self.slider("scale", self.t("SizeLabel"), format!("{percent}%").into(), stops, percent)
+    }
+
+    /// Asks for `name value` for each stop the knob is dragged to.
+    fn slider(&self, name: &'static str, title: SharedString, label: SharedString, stops: Stops, value: i32) -> AnyElement {
+        let t = &self.theme;
+        let Stops { count, gap, .. } = stops;
+        let at = stops.index(value);
+        let ask = move |i: i32| {
+            if i != at && (0..count).contains(&i) {
+                send(format!("{name} {}", stops.value(i)));
             }
         };
+        let wide = gap * (count - 1) as f32;
+        // The knob needs its own radius at both ends.
+        let edge = (gap / 2.).max(11.);
         let dot = |i: i32| {
-            div().absolute().top(px(14.)).left(px(STEP * (i as f32 + 0.5) - 2.)).size(px(4.)).rounded_full().bg(t.off)
+            div().absolute().top(px(14.)).left(px(edge + gap * i as f32 - 2.)).size(px(4.)).rounded_full().bg(t.off)
         };
-        let glide = |id: &'static str| (id, SpringAnimation::new(GLIDE).to(level as f32 * STEP));
+        let glide = |id: &'static str| (id, SpringAnimation::new(GLIDE).to(at as f32 * gap));
         let (fill, slide) = (glide("fill"), glide("slide"));
+        let near = move |x: Pixels, bounds: Bounds<Pixels>| stops.nearest(f32::from(x - bounds.left()) - edge);
+        let bounds = Rc::new(Cell::new(Bounds::default()));
+        let (seen, here) = (bounds.clone(), bounds.clone());
+        let on = value > 0;
         let rail = div()
+            .id("rail")
             .relative()
-            .w(px(STEP * 5.))
+            .w(px(wide + edge * 2.))
             .h(px(32.))
-            .child(div().absolute().left(px(STEP / 2.)).top(px(14.)).w(px(STEP * 4.)).h(px(4.)).rounded_full().bg(t.well_hover))
-            .children((0..5).map(dot))
+            .child(canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| {}).absolute().size_full())
+            .child(div().absolute().left(px(edge)).top(px(14.)).w(px(wide)).h(px(4.)).rounded_full().bg(t.well_hover))
+            // Closer stops would run into a line of their own.
+            .when(gap >= 24., |s| s.children((0..count).map(dot)))
             .child(
-                div().absolute().left(px(STEP / 2.)).top(px(14.)).h(px(4.)).rounded_full().bg(t.on)
+                div().absolute().left(px(edge)).top(px(14.)).h(px(4.)).rounded_full().bg(t.on)
                     .with_spring(fill.0, fill.1, |s, x| s.w(px(x.max(0.)))),
             )
             .child(
-                div().absolute().top(px(5.)).child(knob(level > 0, 22.))
-                    .with_spring(slide.0, slide.1, |s, x| s.left(px(x + STEP / 2. - 11.))),
+                div().absolute().top(px(5.)).child(knob(on, 22.))
+                    .with_spring(slide.0, slide.1, move |s, x| s.left(px(x + edge - 11.))),
             )
-            // Pressing or dragging anywhere in a step picks it.
-            .children((0..5).map(|i| {
-                div()
-                    .absolute()
-                    .top_0()
-                    .left(px(STEP * i as f32))
-                    .w(px(STEP))
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, move |_, _, _| ask(i))
-                    .on_mouse_move(move |event, _, _| {
-                        if event.dragging() {
-                            ask(i);
-                        }
-                    })
-            }));
+            .on_mouse_down(MouseButton::Left, move |event, _, _| ask(near(event.position.x, bounds.get())))
+            // A drag goes on outside the rail, so a quick one still reaches the end.
+            .on_drag(Slide(name), move |_, _, window, cx| {
+                // The move that starts a drag is not reported as part of it.
+                ask(near(window.mouse_position().x, here.get()));
+                cx.new(|_| Empty)
+            })
+            .on_drag_move(move |event: &DragMoveEvent<Slide>, _, cx| {
+                if event.drag(cx).0 == name {
+                    ask(near(event.event.position.x, event.bounds));
+                }
+            });
         let slider = div()
             .id(name)
             .role(Role::Slider)
-            .aria_label(self.t(if name == "key.volume" { "KeyVolume" } else if name == "mouse.volume" { "MouseVolume" } else { "CatVolume" }))
+            .aria_label(title)
             .aria_value(label.clone())
             .tab_index(0)
             .cursor_pointer()
@@ -354,15 +384,56 @@ impl Panel {
                     _ => return,
                 };
                 cx.stop_propagation();
-                ask(level + step);
+                ask(at + step);
             });
         div()
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(icon(if level > 0 { SOUND } else { MUTED }, 17., t.soft))
             .child(focus(slider, t).child(rail))
             .child(div().w(px(46.)).text_right().font_features(even_digits()).text_color(t.soft).whitespace_nowrap().child(label))
             .into_any_element()
+    }
+}
+
+/// The slider that is being dragged.
+struct Slide(&'static str);
+
+/// Evenly spaced values, `gap` pixels apart.
+#[derive(Clone, Copy)]
+struct Stops {
+    least: i32,
+    step: i32,
+    count: i32,
+    gap: f32,
+}
+
+impl Stops {
+    fn value(self, i: i32) -> i32 {
+        self.least + i * self.step
+    }
+    fn index(self, value: i32) -> i32 {
+        ((value - self.least) / self.step).clamp(0, self.count - 1)
+    }
+    /// The stop closest to a distance from the first one.
+    fn nearest(self, x: f32) -> i32 {
+        ((x / self.gap).round() as i32).clamp(0, self.count - 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Stops;
+
+    #[test]
+    fn stops() {
+        let size = Stops { least: 40, step: 10, count: 17, gap: 12. };
+        for i in 0..size.count {
+            assert_eq!(size.index(size.value(i)), i);
+            assert_eq!(size.nearest(i as f32 * size.gap + 5.), i);
+        }
+        assert_eq!((size.value(0), size.value(16)), (40, 200));
+        // Far outside the rail it stays at the end.
+        assert_eq!((size.nearest(-500.), size.nearest(5000.)), (0, 16));
     }
 }

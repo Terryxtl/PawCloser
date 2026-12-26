@@ -1,0 +1,2 @@
+// GPUI loads icon 1 from the window's own executable.
+1 ICON "../src/icons/app.ico"

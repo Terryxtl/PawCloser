@@ -35,7 +35,7 @@ public:
         return GetFileAttributesW((folder+L"vision_worker.exe").c_str())!=INVALID_FILE_ATTRIBUTES;
     }
     bool start(int device,bool check=false,bool pair=false) {
-        if(active() || device<0 || device>3) return false;
+        if(active() || device<0) return false;
         wchar_t path[MAX_PATH];
         DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
         if(!n || n==MAX_PATH) return false;

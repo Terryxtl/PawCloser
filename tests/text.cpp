@@ -39,7 +39,7 @@ static void lines() {
         // Limits of NOTIFYICONDATAW, with the longest prefix. A tip may lose
         // the end of its second half, but never the camera notice.
         check(12+size(Text::CameraOffTitle)<64 && size(Text::CameraOffBody)<256,"balloon too long");
-        for(auto id:{Text::TipMusic,Text::TipKeys,Text::TipSync}) check(15+size(Text::TipCamera)+size(id)<128,"tip too long");
+        for(auto id:{Text::TipKeys,Text::TipSync}) check(18+size(Text::TipCamera)+size(Text::TipMusic)+size(id)<128,"tip too long");
         check(size(Text::CameraConsent)<500 && size(Text::ShowKeysConsent)<500,"long question");
     }
     spoken=Language::Simplified;
@@ -65,7 +65,7 @@ static void displays() {
     Perch perch;
     check(perch.valid() && perch.choose(all)==&all[0] && !perch.choose({}),"default display");
     // The first visit keeps the usual gap to the taskbar at every scaling.
-    for(auto& s:all) for(int percent:{40,100,140}) {
+    for(auto& s:all) for(int percent=CatScale::least;percent<=CatScale::most;percent+=CatScale::step) {
         auto spot=perch.settle(s,percent);
         check(s.work.right-(spot.right-Perch::spare(spot.width()))==20*s.dpi/96 && s.work.bottom-spot.bottom==12*s.dpi/96,"default corner");
         check(std::abs(spot.width()-3.4*percent*s.dpi/96)<=.5 && std::abs(spot.height()-2.89*percent*s.dpi/96)<=.5,"scaled size");
@@ -103,13 +103,13 @@ static void displays() {
         Perch p;
         p.keep(s,lost);
         check(p.valid(),"range of a spot");
-        for(int percent:{40,140}) check(inside(p.settle(s,percent),s.full),"lost window");
+        for(int percent:{CatScale::least,CatScale::most}) check(inside(p.settle(s,percent),s.full),"lost window");
     }
     // Pushed against the right edge, the desk touches it at every size.
     for(auto& s:all) {
         Perch p;
         p.keep(s,at(s,s.full.right-60,s.full.top+300));
-        for(int percent:{40,100,140}) {
+        for(int percent=CatScale::least;percent<=CatScale::most;percent+=CatScale::step) {
             auto spot=p.settle(s,percent);
             check(spot.right-Perch::spare(spot.width())==s.full.right,"gap at the edge");
             // Seated it stays there. Lying down, the whole cat stays in sight.

@@ -20,7 +20,11 @@ The stop positions are tuned to the silhouette. After changing head, neck or tru
 
 Audio samples stay in the capture thread. Only `Music` (tempo, phase, levels) reaches the UI thread, already projected to the present by the newest sample time. `DeckPlayer` schedules a stroke `lead` seconds before the predicted beat, so new gestures must land at t=0 of their own clock. A held record turns by paw travel divided by radius. The test compares both every tick.
 
-Music and Raw Input are exclusive: `windows.cpp` · setMusic pauses input and restores it on exit if consent still stands. `DeskAudio` output is part of the loopback mix, which is why key sounds stop on entry. Lock, suspend and disconnect end the mode. Hiding for a full-screen app only pauses capture. A loopback endpoint delivers no packets during silence, so the worker must feed silence itself or the tracker never stops.
+Automatic switching (uncommitted over `d10a73a`): `BeatTracker` ticks `DanceGate` at 100 Hz on the capture thread. `Music::dance` survives brief rests. `windows.cpp` separates saved permission (`settings.autoMusic`, panel `music`) from the console request (`workbench.musical()`, panel `dj`). Only `switchDeck` pauses and restores live input for a transition. Desk sounds are part of the mix while waiting. `pauseMusic` stops capture on lock, disconnect, suspend, preview and full-screen hiding without changing permission. `resumeMusic` checks visibility, session and desk state before restarting. Only `toggleMusic` changes and saves permission. See `tests/beat.cpp` and `tests/panel_win.cpp`.
+
+Verified with synthetic beat, deck, panel, text and settings tests. Real playback transitions remain unverified.
+
+In `src/music_win.hpp`, a loopback endpoint delivers no packets during silence, so the worker must feed silence itself or the tracker never stops.
 
 `Autonomy::tick(...,keys=false)` bars leaves that need the keyboard or mouse. `Workbench::schedule` passes false whenever the console is on the desk, and also outside the typing demonstration.
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "vision_stats_win.hpp"
 #include "command_win.hpp"
+#include "camera_devices_win.hpp"
 #include "audio_menu_win.hpp"
 #include <windows.h>
 #include <string>
@@ -8,19 +9,24 @@
 namespace paw {
 // quiet greys out starting while the cat is hidden or the machine sleeps.
 // The device and the pair gesture are fixed while the camera runs.
-inline void cameraMenu(HMENU root,bool options,const VisionOptions& vision,bool active,bool quiet,bool audible) {
+inline void cameraMenu(HMENU root,bool options,const VisionOptions& vision,const CameraList& cameras,bool active,bool quiet,bool audible) {
     if(active) AppendMenuW(root,MF_STRING,StopCamera,tr(Text::CameraStop));
-    else AppendMenuW(root,quiet?MF_GRAYED:MF_STRING,StartCamera,tr(Text::CameraStart));
+    else AppendMenuW(root,quiet || cameras.items.empty()?MF_GRAYED:MF_STRING,StartCamera,tr(Text::CameraStart));
     auto opts=options?DeskAudio::submenu(root,tr(Text::GestureOptions)):nullptr;
     if(!opts) return;
     auto toggle=[&](UINT id,const wchar_t* label,bool on) {
         AppendMenuW(opts,on?MF_CHECKED:MF_STRING,id,label);
     };
-    auto devices=DeskAudio::submenu(opts,(std::wstring(tr(Text::DeviceNumber))+(active?tr(Text::StopFirst):L"")).c_str());
+    auto devices=DeskAudio::submenu(opts,(std::wstring(tr(Text::CameraSource))+(active?tr(Text::StopFirst):L"")).c_str());
     if(devices) {
-        for(UINT i=0;i<4;i++) AppendMenuW(devices,active?MF_GRAYED:MF_STRING,
-                                           Device+i,std::to_wstring(i).c_str());
-        CheckMenuRadioItem(devices,Device,Device+3,Device+vision.device,MF_BYCOMMAND);
+        if(cameras.items.empty()) AppendMenuW(devices,MF_GRAYED,0,tr(Text::NoCamera));
+        for(UINT i=0;i<cameras.items.size();i++) {
+            const auto& d=cameras.items[i];
+            std::wstring label;
+            for(auto c:d.name) {if(c==L'&') label+=c;label+=c;}
+            AppendMenuW(devices,(active?MF_GRAYED:MF_STRING)|(d.id==vision.device?MF_CHECKED:0),
+                        Device+i,label.c_str());
+        }
     }
     auto levels=DeskAudio::submenu(opts,tr(Text::Sensitivity));
     if(levels) {

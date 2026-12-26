@@ -21,7 +21,7 @@ class Renderer {
         float blink,attention,gazeX,gazeY;
         // The floor is one opaque pass, so both cats shade it together.
         Shadows::Spot spots[10];
-        float lit[4]{};
+        float litPads[4]{};
         float jaw=0,green=0,pupil=0,spark=0;
         float wide=0,smile=0,wink=0,cross=0;
         Fur fur;
@@ -75,11 +75,10 @@ public:
     const Extent& extent() const {return covered;}
     Renderer(ID3D11Device* device,ID3D11Texture2D* destination,UINT maxSamples=4,
              const Board& keys=Board::compact())
-      :stage(keys),output(destination) {
+      :stage(keys) {
         device->GetImmediateContext(&ctx);
         D3D11_TEXTURE2D_DESC d{};
-        output->GetDesc(&d);
-        viewport={0,0,float(d.Width),float(d.Height),0,1};
+        destination->GetDesc(&d);
         for(UINT n:{4u,2u}){
             UINT colorLevels=0,depthLevels=0;
             if(n<=maxSamples &&
@@ -87,16 +86,7 @@ public:
                SUCCEEDED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT,n,&depthLevels)) &&
                depthLevels) {samples=n;break;}
         }
-        d.SampleDesc={samples,0};
-        d.MiscFlags=0;
-        d.BindFlags=D3D11_BIND_RENDER_TARGET;
-        if(samples>1) require(device->CreateTexture2D(&d,nullptr,&msaa));
-        require(device->CreateRenderTargetView(msaa?msaa.Get():destination,nullptr,&target));
-        d.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;
-        d.BindFlags=D3D11_BIND_DEPTH_STENCIL;
-        ComPtr<ID3D11Texture2D> z;
-        require(device->CreateTexture2D(&d,nullptr,&z));
-        require(device->CreateDepthStencilView(z.Get(),nullptr,&depth));
+        attach(destination);
         auto vertex=compile("vsMain","vs_4_0"),pixel=compile("psMain","ps_4_0");
         require(device->CreateVertexShader(vertex->GetBufferPointer(),vertex->GetBufferSize(),nullptr,&vs));
         require(device->CreatePixelShader(pixel->GetBufferPointer(),pixel->GetBufferSize(),nullptr,&ps));
@@ -136,6 +126,31 @@ public:
         rs.MultisampleEnable=samples>1;
         require(device->CreateRasterizerState(&rs,&raster));
     }
+    // Let go of the destination, so that its swap chain can be resized.
+    void detach() {
+        output.Reset();msaa.Reset();target.Reset();direct.Reset();depth.Reset();
+        ctx->ClearState();
+        ctx->Flush();
+    }
+    // Draw into another destination of any size on the same device.
+    void attach(ID3D11Texture2D* destination) {
+        ComPtr<ID3D11Device> device;
+        ctx->GetDevice(&device);
+        output=destination;
+        D3D11_TEXTURE2D_DESC d{};
+        output->GetDesc(&d);
+        viewport={0,0,float(d.Width),float(d.Height),0,1};
+        d.SampleDesc={samples,0};
+        d.MiscFlags=0;
+        d.BindFlags=D3D11_BIND_RENDER_TARGET;
+        if(samples>1) require(device->CreateTexture2D(&d,nullptr,&msaa));
+        require(device->CreateRenderTargetView(msaa?msaa.Get():destination,nullptr,&target));
+        d.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;
+        d.BindFlags=D3D11_BIND_DEPTH_STENCIL;
+        ComPtr<ID3D11Texture2D> z;
+        require(device->CreateTexture2D(&d,nullptr,&z));
+        require(device->CreateDepthStencilView(z.Get(),nullptr,&depth));
+    }
     void draw(const View& view,const Posture& pose={},int cat=0) {
         stage.dress(cat,pose,{},0,surface,rig);
         begin();
@@ -163,9 +178,7 @@ public:
         begin();
         auto constants=uniforms(view,scene.pose,scene.cat,shadows,pair?&second:nullptr);
         for(int i=0;i<2;i++) {
-            auto press=scene.bench.press[i];
-            if(press.legend) constants.lit[i]=float(stage.board.id(press.key));
-            if(scene.deck.hit[i].pad>=0) constants.lit[2+i]=float(Console::litBase+scene.deck.hit[i].pad);
+            if(scene.deck.hit[i].pad>=0) constants.litPads[i]=float(Console::litBase+scene.deck.hit[i].pad);
         }
         submit(constants);
         const size_t whole=count,desk=stage.deskAt(),bar=stage.barAt(),heart=stage.heartAt();

@@ -60,6 +60,8 @@ pub struct State {
     pub sync: bool,
     pub keys: bool,
     pub music: bool,
+    #[serde(default)]
+    pub dj: bool,
     pub music_missing: bool,
     pub typing: bool,
     pub autonomy: bool,
@@ -68,6 +70,7 @@ pub struct State {
     pub frequency: i32,
     pub camera: bool,
     pub device: i32,
+    pub cameras: Vec<(String, i32)>,
     pub sensitivity: i32,
     pub mirror: bool,
     pub purr: bool,

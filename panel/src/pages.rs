@@ -55,9 +55,9 @@ impl Panel {
     fn desk(&self) -> Vec<AnyElement> {
         let (s, t) = (&self.state, &self.theme);
         let live = list([
-            (s.sync || !s.music).then(|| self.toggle("sync", "SyncLabel", s.sync)),
-            (s.working && s.sync && !s.quiet && !s.music).then(|| self.toggle("keys", "ShowKeys", s.keys)),
-            (!s.sync && !s.music).then(|| self.toggle("typing", "DemoTyping", s.typing)),
+            (s.sync || !s.dj).then(|| self.toggle("sync", "SyncLabel", s.sync)),
+            (s.working && s.sync && !s.quiet && !s.dj).then(|| self.toggle("keys", "ShowKeys", s.keys)),
+            (!s.sync && !s.dj).then(|| self.toggle("typing", "DemoTyping", s.typing)),
             s.working.then(|| {
                 self.toggle("music", if s.music_missing { "MusicMissing" } else { "MusicDesk" }, s.music)
             }),
@@ -183,11 +183,18 @@ impl Panel {
 
     fn gestures(&self) -> Vec<AnyElement> {
         let (s, t) = (&self.state, &self.theme);
-        let numbers = (0..4).map(|i| SharedString::from(i.to_string())).collect();
+        let source = match s.cameras.as_slice() {
+            [] => note(self.t("NoCamera"), t.soft).into_any_element(),
+            [(name, _)] => div().max_w(px(390.)).truncate().child(name.clone()).into_any_element(),
+            cameras => {
+                let options = cameras.iter().map(|(name, id)| (name.clone().into(), *id)).collect();
+                self.pick("device", options, s.device)
+            }
+        };
         let levels = self.labels(&["Low", "Standard", "High"]);
         let camera = list([
-            Some(switch("camera", self.t("CameraLabel"), s.camera, s.camera || !s.quiet, t).into_any_element()),
-            (!s.camera).then(|| row(self.t("DeviceNumber"), self.choice("device", numbers, s.device)).into_any_element()),
+            Some(switch("camera", self.t("CameraLabel"), s.camera, s.camera || (!s.quiet && !s.cameras.is_empty()), t).into_any_element()),
+            (!s.camera).then(|| row(self.t("CameraSource"), source).into_any_element()),
             Some(row(self.t("Sensitivity"), self.choice("sensitivity", levels, s.sensitivity)).into_any_element()),
             Some(self.toggle("mirror", "Mirror", s.mirror)),
             (s.cat_volume > 0).then(|| self.toggle("purr", "PurrOnPet", s.purr)),
@@ -226,7 +233,6 @@ impl Panel {
 
     fn display(&self) -> Vec<AnyElement> {
         let (s, t) = (&self.state, &self.theme);
-        let sizes = [40, 100, 140].map(|n| (SharedString::from(format!("{n}%")), n)).to_vec();
         let screens: Vec<_> = s
             .screens
             .iter()
@@ -240,7 +246,7 @@ impl Panel {
             .collect();
         let current = s.screens.iter().find(|each| each.current).map_or(-1, |each| each.number);
         let place = list([
-            Some(row(self.t("SizeLabel"), self.pick("scale", sizes, s.scale)).into_any_element()),
+            Some(row(self.t("SizeLabel"), self.scale(s.scale)).into_any_element()),
             (screens.len() > 1).then(|| row(self.t("Display"), self.pick("display", screens, current)).into_any_element()),
             Some(self.toggle("pass", "ClickThrough", s.pass)),
             Some(buttons().child(act("reset", icons::TARGET, self.t("ResetPlace"), "reset", t)).into_any_element()),

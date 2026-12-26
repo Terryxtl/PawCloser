@@ -20,6 +20,13 @@ struct Screen {
     bool primary=false;
 };
 
+// Sizes of the cat in percent.
+struct CatScale {
+    static constexpr int least=40,most=200,step=10,count=(most-least)/step+1;
+    static constexpr int at(int i) {return least+i*step;}
+    static constexpr bool valid(int percent) {return percent>=least && percent<=most && (percent-least)%step==0;}
+};
+
 // Where the cat sits on each display it has been to. A spot is the right end
 // of the desk and the bottom of the window, as a fraction of the display, so it
 // survives a change of resolution or scaling. The window reaches further right

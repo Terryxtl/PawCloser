@@ -8,9 +8,8 @@ enum Command : UINT {
     Call=1,Return,Tap,Pass,Reset,Quit,SavePower,Measure,Report,
     SyncInput,ShowKeys,MusicDesk,OpenPanel,
     AutoGPU=20,FastGPU,LowGPU,SystemGPU,
-    Small=30,Normal,Large,
     Preview=40,Spin,Front,Quarter,Profile,Back,Workbench3D,
     Cycle=50,Sit,Lie,Crawl,Stand,PauseMotion,
-    StartCamera=110,StopCamera,Mirror,Purr,Device=120,Sensitivity=124,EnableGesture=130
+    StartCamera=110,StopCamera,Mirror,Purr,Device=10000,Sensitivity=124,EnableGesture=130
 };
 } // namespace paw

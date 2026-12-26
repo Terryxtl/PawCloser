@@ -15,7 +15,7 @@ struct HandFrame {
 
 enum class Gesture { None, Beckon, Track, Five, Pet, Push, Wave, Pinch, ThumbsUp, Peace, Fist, Heart, Pounce, Count };
 struct VisionOptions {
-    int device=0;
+    int device=-1; // Session ID, mapped to a capture index at startup.
     bool mirror=true,purr=false;
     int sensitivity=1;
     bool enabled[int(Gesture::Count)]={false,true,true,true,true,true,true,true,true,true,true,true,true};

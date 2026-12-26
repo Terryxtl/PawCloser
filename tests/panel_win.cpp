@@ -1,7 +1,10 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#define UNICODE
+#define _UNICODE
 #define _WIN32_WINNT 0x0A00
 #include "../src/panel_win.hpp"
+#include "../src/tray_win.hpp"
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -30,6 +33,19 @@ static void requests() {
     check(r.a==-1 && r.text==L"C:\\a b\\7.exe","path");
     for(auto bad:{"scale -1","scale 1.5","scale 99999999999","scale x","scale"}) check(ask(bad).a==-1,"not a number");
     check(!PanelRequest::parse("") && !PanelRequest::parse(" 1") && !PanelRequest::parse("cat.rename 1 \xff\xfe"),"malformed");
+}
+
+static void trayClicks() {
+    TrayClicks clicks;
+    auto send=[&](LPARAM message) {return clicks.receive(message,false);};
+    check(send(WM_LBUTTONUP)==TrayClicks::Wait && clicks.expire()==TrayClicks::ResetPosition,"single click");
+    for(bool camera:{false,true}) {
+        send(WM_LBUTTONDOWN);
+        check(clicks.receive(WM_LBUTTONUP,camera)==(camera?TrayClicks::StopCapture:TrayClicks::Wait),"first release");
+        check(send(WM_LBUTTONDBLCLK)==TrayClicks::ShowPanel,"double click");
+        check(send(WM_LBUTTONUP)==TrayClicks::None && clicks.expire()==TrayClicks::None,"no reset after double click");
+    }
+    check(send(WM_RBUTTONUP)==TrayClicks::ShowMenu,"tray menu");
 }
 
 // Each request asks for a value, so sending it twice must change nothing more.
@@ -61,10 +77,13 @@ static void commands() {
     check(cmd("fullscreen 2")==FullscreenRules::Selected && cmd("app.add")==FullscreenRules::Add,"chosen apps");
     check(cmd("app.remove C:\\two.exe")==FullscreenRules::Remove+1 && !cmd("app.remove C:\\three.exe"),"removal by path");
 
-    for(auto line:{"frequency 3","tone -1","shift 5","gpu 4","language 10","theme 0","theme 3","scale 50","stream 3","pass 2","sync","cat.now 11",
+    for(auto line:{"frequency 3","tone -1","shift 5","gpu 4","language 10","theme 0","theme 3","scale 30","scale 45","scale 210","stream 3","pass 2","sync","cat.now 11",
                    "cat.now","cat.join 1","gesture 0 1","gesture 13 1","gesture 1 2","device 4","nonsense 1","try 3"})
         check(!cmd(line),line);
-    check(cmd("scale 40")==Small && cmd("scale 140")==Large && !cmd("scale 100"),"scale");
+    for(int i=0;i<CatScale::count;i++) {
+        const auto line="scale "+std::to_string(CatScale::at(i));
+        check(cmd(line.c_str())==(CatScale::at(i)==s.percent?0:IntegrationCommand::scale+UINT(i)),"scale");
+    }
     check(cmd("gpu 2")==LowGPU && cmd("saver 1")==SavePower && cmd("pass 1")==Pass,"window");
     check(cmd("language 3")==IntegrationCommand::language+3 && cmd("stream 2")==IntegrationCommand::stream+2 &&
           cmd("standard 3")==IntegrationCommand::standard+3 && cmd("startup 1")==IntegrationCommand::startup,"integration");
@@ -86,11 +105,22 @@ static void commands() {
     v.quiet=false;v.sync=false;
     check(!cmd("keys 1") && cmd("typing 1")==Tap,"not following");
     v.music=true;
+    check(cmd("sync 1")==SyncInput && cmd("music 0")==MusicDesk,"listening before a beat");
+    v.dj=true;
     check(!cmd("sync 1") && !cmd("typing 1") && cmd("music 0")==MusicDesk,"music");
-    v.music=false;
+    v.music=v.dj=false;
+    check(!cmd("camera 1") && !cmd("device 0"),"no camera");
+    v.cameras.refresh({{L"USB",L"a"},{L"USB",L"b"},{L"Webcam",L"c"},{L"IR",L"d"},{L"",L"e"}},vision.device,L"Camera");
+    check(v.cameras.items[1].name==L"USB (2)" && v.cameras.items[4].name==L"Camera","camera names");
+    check(cmd("device 4")==Device+4 && !cmd("device 5"),"camera count");
     check(cmd("camera 1")==StartCamera && !cmd("camera 0") && cmd("device 2")==Device+2,"camera off");
+    v.cameras.refresh({{L"Webcam",L"c"},{L"USB",L"a"}},vision.device,L"Camera");
+    check(vision.device==0 && cmd("device 2")==Device && !cmd("device 1"),"camera reorder");
+    v.cameras.refresh({{L"Webcam",L"c"}},vision.device,L"Camera");
+    check(vision.device==2 && !cmd("device 0") && cmd("camera 1")==StartCamera,"one camera left");
+    v.cameras.refresh({{L"Webcam",L"c"},{L"USB",L"a"}},vision.device,L"Camera");
     v.camera=true;
-    check(!cmd("camera 1") && cmd("camera 0")==StopCamera && !cmd("device 2"),"camera on");
+    check(!cmd("camera 1") && cmd("camera 0")==StopCamera && !cmd("device 5"),"camera on");
     v.quiet=true;
     check(cmd("camera 0")==StopCamera,"always stops");
     v.quiet=false;
@@ -155,12 +185,19 @@ static void conversation(const std::wstring& program) {
         std::puts("PawCloserPanel.exe is not built, skipped");
         return;
     }
+    // GPUI uses icon 1 from the settings process for its window class.
+    auto module=LoadLibraryExW(program.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE);
+    check(module!=nullptr,"panel resources");
+    auto icon=LoadImageW(module,MAKEINTRESOURCEW(1),IMAGE_ICON,0,0,LR_DEFAULTSIZE|LR_SHARED);
+    FreeLibrary(module);
+    check(icon!=nullptr,"settings window icon");
     DesktopSettings s;
     VisionOptions vision;
     PanelView v{s,vision};
     s.cats.rename(3,L"\u5C0F\u6A58 <3\U0001F431");
     check(s.fullscreen.add(L"C:\\\u6D4B\u8BD5 & O'Brien\\studio.exe"),"app");
     v.screens={{L"a",1,{0,0,1920,1080},{},96,true},{L"b",2,{-1920,0,0,1080},{},96,false}};
+    v.cameras.refresh({{L"USB",L"a"},{L"Webcam",L"b"}},vision.device,L"Camera");
     v.screen=L"b";
     v.gpu=L"GPU \"0\"\tx";
     for(int l=1;l<=languageCount;l++) {
@@ -187,6 +224,7 @@ int wmain(int argc,wchar_t** argv) {
         return 0;
     }
     try {
+        trayClicks();
         requests();
         commands();
         wchar_t self[MAX_PATH];

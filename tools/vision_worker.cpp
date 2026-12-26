@@ -220,7 +220,7 @@ int main(int argc,char** argv) try {
     if(argc!=2 && argc!=4) return 1;
     const std::string mode=argv[1];
     if(argc==4 && (mode!="--replay" || std::string(argv[2])!="--benchmark")) return 1;
-    if(mode!="--check" && mode!="--replay" && !(mode.size()==1 && mode[0]>='0' && mode[0]<='3'))
+    if(mode!="--check" && mode!="--replay" && (mode.empty() || mode.size()>6 || mode.find_first_not_of("0123456789")!=std::string::npos))
         return 1;
     if(Ort::GetVersionString()!="1.24.4") return 2;
     Ort::Env env(ORT_LOGGING_LEVEL_ERROR,"PawCloser");
@@ -251,7 +251,7 @@ int main(int argc,char** argv) try {
         if(result.ec!=std::errc{} || result.ptr!=end || benchmark.warmup>=Benchmark::limit) return 1;
         return replay(model,&benchmark);
     }
-    Capture capture(mode[0]-'0');
+    Capture capture(unsigned(std::stoi(mode)));
     Sampling sampling;
     std::uint64_t due=0;
     for(;;) {

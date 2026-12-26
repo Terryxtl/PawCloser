@@ -110,7 +110,7 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
     d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
     check(device->CreateTexture2D(&d,nullptr,&copy));
     std::printf("width %u, requested %u, actual %u samples\n",d.Width,samples,renderer.sampleCount());
-    // Same pose and contact, only the permission to highlight changes.
+    // A mapped strike must keep the same cap color as an anonymous strike.
     Scene desk;
     desk.bench.press[1].key={0,2};
     auto orangePixels=[&](const wchar_t* legend) {
@@ -131,8 +131,8 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         return count;
     };
     auto privateCount=orangePixels(nullptr);
-    if(orangePixels(L"2")<=privateCount || orangePixels(nullptr)!=privateCount)
-        throw std::runtime_error("missing or stale key highlight");
+    if(orangePixels(L"2")!=privateCount || orangePixels(nullptr)!=privateCount)
+        throw std::runtime_error("unexpected key highlight");
     auto heartPixels=[&](float amount) {
         desk.heart=amount;
         renderer.draw(0,desk);
@@ -263,6 +263,45 @@ static void verify(ID3D11Device* device,ID3D11DeviceContext* context,UINT size,U
         }
     }
 }
+// Changing the size on the same device gives the picture of a new renderer.
+static void resizing(ID3D11Device* device,ID3D11DeviceContext* context,UINT samples) {
+    auto texture=[&](UINT size,bool readable) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width=size*4; d.Height=size*34/10;
+        d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
+        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        if(readable) {d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;}
+        else d.BindFlags=D3D11_BIND_RENDER_TARGET;
+        ComPtr<ID3D11Texture2D> made;
+        check(device->CreateTexture2D(&d,nullptr,&made));
+        return made;
+    };
+    auto shoot=[&](Renderer& renderer,ID3D11Texture2D* from,UINT size) {
+        Scene scene;
+        renderer.draw(0,scene);
+        auto copy=texture(size,true);
+        context->CopyResource(copy.Get(),from);
+        D3D11_MAPPED_SUBRESOURCE data{};
+        check(context->Map(copy.Get(),0,D3D11_MAP_READ,0,&data));
+        Pixels out;
+        for(UINT y=0;y<size*34/10;y++) {
+            auto row=static_cast<unsigned char*>(data.pData)+data.RowPitch*y;
+            out.insert(out.end(),row,row+16*size);
+        }
+        context->Unmap(copy.Get(),0);
+        return out;
+    };
+    auto first=texture(100,false);
+    Renderer kept(device,first.Get(),samples);
+    for(UINT size:{40u,200u,70u}) {
+        auto surface=texture(size,false),other=texture(size,false);
+        kept.detach();
+        kept.attach(surface.Get());
+        Renderer fresh(device,other.Get(),samples);
+        auto a=shoot(kept,surface.Get(),size),b=shoot(fresh,other.Get(),size);
+        if(a!=b || std::all_of(a.begin(),a.end(),[](auto v){return !v;})) throw std::runtime_error("resized picture differs");
+    }
+}
 int main() {
     try {
         ComPtr<ID3D11Device> device;
@@ -274,6 +313,7 @@ int main() {
                 verify(device.Get(),context.Get(),size,samples);
                 layers(device.Get(),context.Get(),size,samples);
             }
+        for(UINT samples:{1u,4u}) resizing(device.Get(),context.Get(),samples);
         return 0;
     } catch(HRESULT hr) {
         std::fprintf(stderr,"D3D11 0x%08X\n",unsigned(hr));

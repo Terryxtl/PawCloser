@@ -24,6 +24,8 @@ While dragging, the pointer picks the DPI. Using the window rectangle makes a gr
 
 At 100% a unit of the 400 × 340 picture is .85 logical pixels (`Perch::width`). `placeDesktop` keeps 4 pixels per percent, for benchmarks only.
 
+`src/screens.hpp` · CatScale lists the sizes, 40% to 200% in steps of 10. The settings file, the panel command and the menu use it, `panel/src/controls.rs` · scale repeats the numbers, and benchmarks still take only 40, 100 and 140. A new size goes through `Graphics::resize`, not `rebuild`: on the development laptop a resize with its frame took 6 to 8 ms, a new device about 800 ms. Every reference to a swap chain buffer has to go before `ResizeBuffers`, including the visit window's and the Direct2D target. Checked at `d10a73a` plus uncommitted changes with `npr` · resizing on WARP and a scratch program on the real adapter. Not yet watched in the running app.
+
 The desk ends at column 307 and a seated cat stays left of 320, but a lying cat puts its head at 380 to 391. At the right edge `Lean` therefore slides the window in. `App::seat` is the resting place and the window rectangle may differ from it by `lean.pixels()`, so never save the rectangle without undoing that (`keepSpot`). `text_test` · "lying cat cut off".
 
 ## Window sides
@@ -40,11 +42,15 @@ Green screen output must be opaque everywhere, including antialiased edges. Push
 
 ## Startup and settings
 
-The Run registry value is the only record. Task Manager disables an entry through StartupApproved, where an odd first byte means off. Tests pass their own registry root. Settings are version 7 and read 1 to 7.
+The Run registry value is the only record. Task Manager disables an entry through StartupApproved, where an odd first byte means off. Tests pass their own registry root. Settings version 8 reads 1 to 8 and adds `auto_music` (uncommitted over `d10a73a`, `src/settings_win.hpp`, `tests/settings_win.cpp`).
 
 ## Installer
 
 - Evidence: `packaging/installer.nsi` · quit, closeCopy, `tests/installer.ps1`, `CMakeLists.txt` · installer target
+
+Installer branding (Windows 11, `d10a73a` plus uncommitted changes). `packaging/installer.nsi` · showAppIcon hides the MUI bitmap and centers the executable's icon resource 103 on white. MUI_ICON and MUI_UNICON both use app.ico. Verified the release welcome page after Back and the finish page in an isolated build. Extracted shell icons matched for setup, the isolated uninstaller and the app.
+
+Interactive setup (verified on Windows 11, `d10a73a` plus uncommitted changes). Keep both MUI welcome and directory pages on upgrades. Skipping the directory page removed the last Install button and started writing immediately. `packaging/installer.nsi` · showDestination locks the previous location while keeping confirmation visible. Checked the Chinese welcome and Install buttons on the release package with an existing installation and on a test build with an unused uninstall key. Neither check proceeded to install. Explicit `/S` remains silent.
 
 The app and `PawCloserPanel.exe` always ship together (owner, 2026-12-25). Packaging must not require Rust: without Cargo the target takes a ready-made panel from beside `PawCloser.exe`, and `installer.nsi` stops when there is none. Only gestures are optional. NSIS `File` needs backslash paths, so CMake passes SHELL_PATH. All copies share one window class: match the process image before posting WM_CLOSE. The uninstaller deletes by name and never recursively, because users may keep a Python vision pack in the same `vision` folder. Add each new gesture file to the install list, the delete list and the count in the test. An upgrade waits for vision_worker.exe as well as the program, since the job kills it asynchronously. The test uses the real Start menu and Run key, so keep it out of CTest and keep its refusal when PawCloser is installed. To test on such a machine, run copies of the script and test with the uninstall key, shortcut and Run value renamed. Clean systems and downgrades are unverified.
 
@@ -61,3 +67,7 @@ Verified at `c411164` plus uncommitted icon changes with an MSVC x64 Release bui
 CMake compiles `src/icons/icons.rc` into `PawCloser.exe`. Keep `IDI_PAW_APP` first for the shell and window class (`src/windows.cpp`). `TrayIcon` in `src/tray_win.hpp` uses `IDI_PAW_TRAY` at the system small icon size and switches to `IDI_WARNING` while the camera is active.
 
 The build consumes the ICO files directly. After editing `src/icons/tray.svg`, refresh all sizes of `tray.ico` (16, 20, 24, 28, 32, 40, 48, 64) and the 16, 20 and 24 px entries of `app.ico`. Render the remaining `app.ico` entries (28, 32, 40, 48, 64, 96, 128, 256) from `src/icons/app.svg` to keep the small cat face legible.
+
+Verified on Windows x64 at `d10a73a` plus uncommitted icon fixes. GPUI 0.3 loads group 1 from the settings executable. `panel/build.rs` compiles `panel/panel.rc` against the same `app.ico`. Rebuild the panel when the ICO changes, including when supplying a prebuilt panel. `tests/panel_win.cpp` checks that resource before the pipe test.
+
+`packaging/installer.nsi` installs `app.ico` as `PawCloser.ico`, sets the Start shortcut to that file at index 0 and notifies the shell. An isolated shortcut upgrade verified the new target and icon location. `tests/installer.ps1` also checks icon installation and cleanup. The live Start menu cache was not tested.

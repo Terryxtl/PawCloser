@@ -146,6 +146,9 @@ impl Panel {
             window.set_window_title(&title(&self.text));
         }
         if let Some(state) = message.state {
+            if self.open == Some("device") && (state.camera || state.cameras != self.state.cameras) {
+                self.unfold(None, cx);
+            }
             let theme = std::mem::replace(&mut self.state, state).theme;
             if self.state.theme != theme {
                 self.dress(window, cx);
